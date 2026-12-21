@@ -225,65 +225,151 @@ def process_image(config,source,caption,version,file_hash):
             metadata_source='path'+('+caption' if original else '')+('+exif' if exif_date else '')+('+vision' if data else ''),vision_model=config.VISION_MODEL if data else None)
     return records.rows
 
-def process_pdf_images(config, source, file_hash):
-    """Eingebettete Rasterbilder (inkl. Inline-Bilder), keine Office-Dateien.
+def pdf_page_version(config, source, file_hash):
+    return signature(config, 'pdf-pages-v2', relative(config, source), file_hash,
+                     getattr(config, 'PDF_IMAGE_MAX_SIZE', 4000))
 
-    Die PDF-Seite bleibt der Quellenbeleg; das JPEG ist ein erzeugtes Artefakt.
-    """
+
+def render_pdf_pages(config, source, file_hash):
+    """Alle Seiten vollständig als JPEG rendern, ohne Vision-Aufrufe."""
     import pymupdf
     from PIL import Image
-    records = Records(config, source)
-    directory, aliases = image_context(config, source)
-    minimum_area = float(getattr(config, 'PDF_MIN_IMAGE_AREA', 0.008))
-    max_size = int(getattr(config, 'PDF_IMAGE_MAX_SIZE', 4000))
+    size = int(getattr(config, 'PDF_IMAGE_MAX_SIZE', 4000))
+    if size <= 0:
+        raise ValueError('PDF_IMAGE_MAX_SIZE muss positiv sein')
+    key = hashlib.sha256((relative(config, source) + ':' + file_hash + ':' + str(size) + ':full-page-v2').encode()).hexdigest()
+    folder = Path(config.OUTPUT_ROOT) / 'images/vision_cache/pdf_pages' / key
+    folder.mkdir(parents=True, exist_ok=True)
+    pages = []
     with pymupdf.open(source) as pdf:
         for page in pdf:
             number = page.number + 1
-            area = page.rect.get_area()
-            if area <= 0:
+            checkpoint = folder / f'{number:06d}.json'
+            try:
+                cached = json.loads(checkpoint.read_text(encoding='utf-8'))
+                if (cached['page'] != number or
+                    not resolve_path(config, cached['image_path']).is_file() or
+                    not resolve_path(config, cached['thumbnail_path']).is_file()):
+                    cached = None
+            except (OSError, ValueError, KeyError, TypeError):
+                cached = None
+            if cached is not None:
+                pages.append(cached)
+                print(f'  Seite {number}/{len(pdf)}: wiederverwendet', flush=True)
                 continue
-            blocks = page.get_text('dict', flags=pymupdf.TEXT_PRESERVE_IMAGES)['blocks']
-            for index, block in enumerate(blocks):
-                if block.get('type') != 1 or not block.get('image'):
-                    continue
-                bbox = pymupdf.Rect(block['bbox'])
-                if bbox.get_area() / area < minimum_area:
-                    continue
-                try:
-                    with Image.open(io.BytesIO(block['image'])) as opened:
-                        opened.load()
-                        image = opened.convert('RGBA')
-                    if block.get('mask'):
-                        with Image.open(io.BytesIO(block['mask'])) as mask:
-                            if mask.size == image.size:
-                                image.putalpha(mask.convert('L'))
-                    background = Image.new('RGB', image.size, 'white')
-                    background.paste(image, mask=image.getchannel('A'))
-                    image = background
-                except (OSError, ValueError) as exc:
-                    # Unlesbare Bilder nicht als vollständige Extraktion markieren.
-                    raise ValueError(f'PDF-Bild Seite {number}, Block {index}: {exc}') from exc
-                # Hash über Pixel und Abmessungen (inkl. Alpha-Komposition).
-                image_hash = hashlib.sha256(f'{image.width}x{image.height}:'.encode() + image.tobytes()).hexdigest()
-                image_path = output_image(config, image, image_hash, 'pdf', max_size)
-                thumbnail = output_image(config, image, image_hash, 'thumbnails', config.IMAGE_THUMBNAIL_SIZE)
-                context = '\n'.join(filter(None, [directory, source.stem, f'PDF-Seite {number}, Bild {index+1}', aliases]))
-                data, status = vision(config, image, context)
-                fields = vision_fields(data)
-                fields.setdefault('image_type', 'unknown')
-                desc = '\n'.join(filter(None, [context, fields.get('description'), fields.get('ocr_text'),
-                                                ', '.join(fields.get('objects', []))]))
-                records.add(desc, 'image', **fields, origin='pdf_image', source_type='pdf',
-                            source_page=number, bbox=list(bbox), image_path=image_path,
-                            thumbnail_path=thumbnail, sha256=image_hash, source_sha256=file_hash,
-                            image_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'{records.path}:{number}:{index}:{image_hash}')),
-                            directory_context=directory, width=image.width, height=image.height,
-                            analysis_status=status, metadata_source='pdf'+('+vision' if data else ''),
-                            vision_model=config.VISION_MODEL if data else None)
+            scale = size / max(page.rect.width, page.rect.height)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csRGB, alpha=False)
+            image = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
+            image.thumbnail((size, size), Image.Resampling.LANCZOS)
+            image_hash = hashlib.sha256(f'{image.width}x{image.height}:'.encode() + image.tobytes()).hexdigest()
+            cached = dict(page=number, bbox=list(page.rect), sha256=image_hash, width=image.width, height=image.height,
+                          image_path=output_image(config, image, image_hash, 'pdf', size),
+                          thumbnail_path=output_image(config, image, image_hash, 'thumbnails', config.IMAGE_THUMBNAIL_SIZE))
+            temp = checkpoint.with_name(checkpoint.name + '.' + uuid.uuid4().hex + '.tmp')
+            try:
+                temp.write_text(json.dumps(cached, ensure_ascii=False), encoding='utf-8')
+                os.replace(temp, checkpoint)
+            finally:
+                temp.unlink(missing_ok=True)
+            pages.append(cached)
+            print(f'  Seite {number}/{len(pdf)}: {image.width} × {image.height} px', flush=True)
+    return pages
+
+
+def analyse_pdf_pages(config, source, file_hash, pages):
+    """Gerenderte Seiten analysieren und bestehende Parquet-Datensätze erstellen."""
+    from PIL import Image
+    records = Records(config, source)
+    directory, aliases = image_context(config, source)
+    for item in pages:
+        number = item['page']
+        context = '\n'.join(filter(None, [directory, source.stem, f'PDF-Seite {number}', aliases]))
+        with Image.open(resolve_path(config, item['image_path'])) as image:
+            data, status = vision(config, image, context)
+        fields = vision_fields(data)
+        fields.setdefault('image_type', 'unknown')
+        desc = '\n'.join(filter(None, [context, fields.get('description'), fields.get('ocr_text'), ', '.join(fields.get('objects', []))]))
+        records.add(desc, 'image', **fields, origin='pdf_image', source_type='pdf',
+                    source_page=number, bbox=item['bbox'], image_path=item['image_path'],
+                    thumbnail_path=item['thumbnail_path'], sha256=item['sha256'], source_sha256=file_hash,
+                    image_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'{records.path}:{number}:{item["sha256"]}')),
+                    directory_context=directory, width=item['width'], height=item['height'],
+                    analysis_status=status, metadata_source='pdf'+('+vision' if data else ''),
+                    vision_model=config.VISION_MODEL if data else None)
+        print(f'  Seite {number}/{len(pages)}: {status}', flush=True)
     return records.rows
 
 
-def prepare_media(config, kind, *, outputs=None):
+def process_pdf_images(config, source, file_hash):
+    return analyse_pdf_pages(config, source, file_hash, render_pdf_pages(config, source, file_hash))
+
+
+def prepare_pdf_pages(config):
+    """PDF-Auswahl und Seitenrendering; keine Vision-API und kein Parquet."""
+    jobs = []
+    if not getattr(config, 'PDF_EXTRACT_IMAGES', True):
+        print('PDF-Bildverarbeitung ist deaktiviert.')
+        return jobs
+    def error(path, exc):
+        print(f'ERROR {path}: {exc}', flush=True)
+        log_event(config, 'rag', 'MEDIA_ERROR', path, exc)
+    for source in iter_source_files(config, error, extensions={'.pdf'}):
+        if not pdf_images_selected(config, source):
+            continue
+        try:
+            file_hash = digest(source)
+            version = pdf_page_version(config, source, file_hash)
+            target = parquet_path(config, source, artifact='pdf-images')
+            if unchanged(config, source, version, artifact='pdf-images'):
+                jobs.append(dict(source=source, file_hash=file_hash, version=version, pages=None, target=target))
+                print(f'{relative(config, source)}: bereits verarbeitet', flush=True)
+                continue
+            print(f'PDF rendern: {relative(config, source)}', flush=True)
+            pages = render_pdf_pages(config, source, file_hash)
+            if digest(source) != file_hash:
+                raise ValueError('PDF wurde während des Renderns geändert')
+            jobs.append(dict(source=source, file_hash=file_hash, version=version, pages=pages, target=target))
+        except Exception as exc:
+            error(source, exc)
+    return jobs
+
+
+def analyse_prepared_pdf_pages(config, jobs, *, outputs=None):
+    """Vision und Parquet-Ausgabe für die vorher gerenderten PDF-Seiten."""
+    if config.VISION_ENABLED and not config.VISION_MODEL:
+        raise ValueError('VISION_MODEL fehlt')
+    result = dict(scanned=len(jobs), prepared=0, skipped=0, errors=0, vision_errors=0, chunks=0)
+    for job in jobs:
+        source = job['source']
+        try:
+            if digest(source) != job['file_hash'] or pdf_page_version(config, source, job['file_hash']) != job['version']:
+                raise ValueError('PDF oder Einstellungen geändert; Render-Zelle erneut ausführen')
+            if job['pages'] is None:
+                if not unchanged(config, source, job['version'], artifact='pdf-images'):
+                    raise ValueError('Vorhandenes Parquet geändert; Render-Zelle erneut ausführen')
+                result['skipped'] += 1
+            else:
+                print(f'Vision: {relative(config, source)} · {len(job["pages"])} Seiten', flush=True)
+                rows = analyse_pdf_pages(config, source, job['file_hash'], job['pages'])
+                if digest(source) != job['file_hash']:
+                    raise ValueError('PDF wurde während der Analyse geändert')
+                failures = sum(r.get('analysis_status') == 'vision_error' for r in rows)
+                result['vision_errors'] += failures
+                write_records(config, source, rows, job['version'], artifact='pdf-images')
+                result['prepared'] += 1
+                result['chunks'] += len(rows)
+                log_event(config, 'rag', 'MEDIA_PREPARED', source, f'pdf_images; vision_errors={failures}', chunks=len(rows))
+            if outputs is not None:
+                outputs.append(job['target'])
+        except Exception as exc:
+            result['errors'] += 1
+            print(f'ERROR {source}: {exc}', flush=True)
+            log_event(config, 'rag', 'MEDIA_ERROR', source, exc)
+    print('PDF-Vision:', result, flush=True)
+    return result
+
+
+def prepare_media(config, kind, *, outputs=None, include_pdfs=True):
     if kind!='image': raise ValueError(f"Unknown media kind: {kind}")
     # Generated files must be served via the same configured Jupyter /files root.
     result=dict(scanned=0,prepared=0,skipped=0,errors=0,vision_errors=0,chunks=0)
@@ -291,7 +377,7 @@ def prepare_media(config, kind, *, outputs=None):
     def error(path,exc):
         result['errors']+=1; print(f'ERROR {path}: {exc}',flush=True); log_event(config,'rag','MEDIA_ERROR',path,exc)
     caption_cache={}
-    pdf_enabled = bool(getattr(config, 'PDF_EXTRACT_IMAGES', True))
+    pdf_enabled = include_pdfs and bool(getattr(config, 'PDF_EXTRACT_IMAGES', True))
     extensions = IMAGE_EXTENSIONS | ({'.pdf'} if pdf_enabled else set())
     for source in iter_source_files(config,error,extensions=extensions):
         is_pdf = source.suffix.lower() == '.pdf'
@@ -305,9 +391,7 @@ def prepare_media(config, kind, *, outputs=None):
             if is_pdf:
                 artifact = 'pdf-images'
                 h = digest(source)
-                version = signature(config, 'pdf-images-v1', relative(config,source), h,
-                                    getattr(config, 'PDF_MIN_IMAGE_AREA', 0.008),
-                                    getattr(config, 'PDF_IMAGE_MAX_SIZE', 4000))
+                version = pdf_page_version(config, source, h)
                 target = parquet_path(config, source, artifact=artifact)
                 if unchanged(config, source, version, artifact=artifact):
                     if outputs is not None:
