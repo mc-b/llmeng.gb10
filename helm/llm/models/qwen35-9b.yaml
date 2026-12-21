@@ -1,0 +1,28 @@
+model: RedHatAI/Qwen3.5-9B-FP8-dynamic
+env:
+  VLLM_USE_RUST_FRONTEND: '1'
+args:
+- --trust-remote-code
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.20'
+- --max-model-len
+- '32768'
+- --max-num-seqs
+- '4'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-memory-bytes
+- '2147483648'
+- --kv-cache-dtype
+- fp8
+- --enable-prefix-caching
+- --limit-mm-per-prompt
+- '{"image":1,"video":0}'
+- --disable-flashinfer-autotune
+- --enable-auto-tool-choice
+- --tool-call-parser
+- qwen3_coder
+- --reasoning-parser
+- qwen3

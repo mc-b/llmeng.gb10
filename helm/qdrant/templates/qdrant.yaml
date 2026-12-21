@@ -1,0 +1,97 @@
+{{- $root := printf "%s/%s" (trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root)) .Release.Namespace -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: {{ .Release.Namespace | quote }}
+  name: qdrant
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: qdrant
+  template:
+    metadata:
+      labels:
+        app: qdrant
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        
+      containers:
+        - name: qdrant
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            {{- if .Values.qdrant.apiKey }}
+            - name: QDRANT__SERVICE__API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qdrant-api
+                  key: api-key
+            {{- end }}
+            - name: QDRANT__SERVICE__ENABLE_STATIC_CONTENT
+              value: "false"
+            - name: QDRANT__STORAGE__STORAGE_PATH
+              value: /qdrant/storage
+            - name: QDRANT__STORAGE__SNAPSHOTS_PATH
+              value: /qdrant/storage/snapshots
+            - name: QDRANT_INIT_FILE_PATH
+              value: /qdrant/storage/.qdrant-initialized              
+          ports:
+            - containerPort: 6333
+          volumeMounts:
+            - name: storage
+              mountPath: /qdrant/storage
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 6333
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 6333
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 6333
+            periodSeconds: 20
+      volumes:
+        - name: storage
+          hostPath:
+            path: {{ printf "%s/kb-output/qdrant/storage" $root | quote }}
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: {{ .Release.Namespace | quote }}
+  name: qdrant
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: qdrant
+  ports:
+    - port: 6333
+      targetPort: 6333
+      {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
+
+{{- if .Values.qdrant.apiKey }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: qdrant-api
+  namespace: {{ .Release.Namespace }}
+stringData:
+  api-key: {{ .Values.qdrant.apiKey | quote }}
+{{- end }}

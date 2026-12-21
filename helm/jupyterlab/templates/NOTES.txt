@@ -1,0 +1,3 @@
+JupyterLab: {{ .Release.Name }} ({{ .Release.Namespace }})
+Token: kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-secret -o jsonpath='{.data.JUPYTER_TOKEN}' | base64 -d; echo
+Logs: kubectl -n {{ .Release.Namespace }} logs -f deploy/{{ .Release.Name }}

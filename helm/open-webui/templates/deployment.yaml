@@ -1,0 +1,141 @@
+{{- $root := printf "%s/%s" (trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root)) .Release.Namespace -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-webui
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kb.selector" . | nindent 6 }}
+      app.kubernetes.io/component: webui
+  template:
+    metadata:
+      labels:
+        {{- include "kb.selector" . | nindent 8 }}
+        app.kubernetes.io/component: webui
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+        checksum/values: {{ toJson .Values | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: open-webui
+          image: {{ .Values.webui.image | quote }}
+          imagePullPolicy: {{ .Values.webui.imagePullPolicy }}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              python /opt/kb/sync-admin.py
+              export PYTHONPATH="/opt/kb-rag-links${PYTHONPATH:+:$PYTHONPATH}"
+              exec /bin/bash /app/backend/start.sh
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-settings
+            - secretRef:
+                name: {{ .Release.Name }}-secret
+          env:
+            - name: OPENAI_API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secret
+                  key: LLM_API_KEY
+            - name: WEBUI_AUTH
+              value: "True"
+            - name: ENABLE_SIGNUP
+              value: "False"
+            - name: ENABLE_OPENAI_API
+              value: "True"
+            - name: ENABLE_OLLAMA_API
+              value: "False"
+            - name: ENABLE_PERSISTENT_CONFIG
+              value: "True"
+            - name: RESET_CONFIG_ON_START
+              value: "False"
+            - name: DEFAULT_MODELS
+              value: kb-base
+            - name: DEFAULT_MODEL_PARAMS
+              value: '{"function_calling":"legacy"}'
+            - name: ENABLE_CUSTOM_MODEL_FALLBACK
+              value: "False"
+            - name: ENABLE_WEB_SEARCH
+              value: "False"
+            - name: ENABLE_RETRIEVAL_QUERY_GENERATION
+              value: "False"
+            - name: ENABLE_RAG_HYBRID_SEARCH
+              value: "False"
+            - name: RAG_EMBEDDING_ENGINE
+              value: ""
+            - name: RAG_EMBEDDING_QUERY_PREFIX
+              value: ""
+            - name: RAG_EMBEDDING_CONTENT_PREFIX
+              value: ""
+            - name: RAG_EMBEDDING_MODEL_TRUST_REMOTE_CODE
+              value: "False"
+          volumeMounts:
+            - name: data
+              mountPath: /app/backend/data
+            - name: assets
+              mountPath: /opt/kb
+              readOnly: true
+            - name: rag-links
+              mountPath: /opt/kb-rag-links
+              readOnly: true
+            - name: kb-files
+              mountPath: /opt/kb-files/kb
+              readOnly: true
+            - name: kb-images
+              mountPath: /opt/kb-files/kb-output/images
+              readOnly: true
+          resources:
+            {{- toYaml .Values.webui.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+      volumes:
+        - name: data
+          hostPath:
+            path: {{ printf "%s/open-webui/%s/data" $root .Release.Name | quote }}
+            type: Directory
+        - name: assets
+          configMap:
+            name: {{ .Release.Name }}-assets
+        - name: rag-links
+          configMap:
+            name: {{ .Release.Name }}-assets
+            items:
+              - key: sitecustomize.py
+                path: sitecustomize.py
+              - key: kb_file_links.py
+                path: kb_file_links.py
+              - key: kb_rag_links.py
+                path: kb_rag_links.py
+              - key: kb_webui_files.py
+                path: kb_webui_files.py
+        - name: kb-files
+          hostPath:
+            path: {{ printf "%s/kb" $root | quote }}
+            type: Directory
+        - name: kb-images
+          hostPath:
+            path: {{ printf "%s/kb-output/images" $root | quote }}
+            type: Directory

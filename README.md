@@ -1,0 +1,302 @@
+[![License MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/license/mit)
+[![License CC BY-SA 4.0](https://img.shields.io/badge/License-CC_BY--SA_4.0-lightgrey.svg)](https://creativecommons.org/licenses/by-sa/4.0/)
+
+# Knowledge Base – LLM Engineering
+
+## Funktionen
+
+**Das eigene Wissen nutzbar machen:** Binde Git-Repositories und Webseiten ein und mache deine Projektunterlagen an einem Ort durchsuchbar.
+
+
+**Dokumente schnell erschliessen:** Verwandle Inhalte aus PDFs und Office-Dateien in durchsuchbare Wissensbausteine.
+
+
+**Auch im Code Antworten finden:** Durchsuche Quellcode, Jupyter-Notebooks, Shell, SQL und Terraform mit passenden strukturierten Metadaten.
+
+
+**Bilder ins Wissen einbeziehen:** Erschliesse Bilder über Metadaten und Legenden und ergänze sie mit einem geeigneten Vision-Modell um Beschreibungen.
+
+
+**Die passenden Stellen finden:** Kombiniere semantische Suche und Stichwortsuche, um relevante Inhalte in deiner Knowledge Base aufzuspüren.
+
+
+**Antworten mit Kontext erhalten:** Stelle Fragen in Open WebUI oder den Notebooks und nutze gefundene Inhalte als Grundlage für die Antworten des Sprachmodells.
+
+
+**Direkt zur Quelle gelangen:** Öffne verlinkte Originaldateien und Bildvorschauen, um Suchtreffer und Antworten selbst zu überprüfen.
+
+
+**Sprachmodelle ausprobieren und vergleichen:** Teste erreichbare Modelle unter gleichen Bedingungen und finde heraus, welches zu deinen Aufgaben passt.
+
+
+**Gute Fragen wiederverwenden:** Verwalte Prompts als Markdown-Dateien und stelle sie in Open WebUI oder für Trainingsdaten bereit.
+
+
+**Modelle an Fachwissen anpassen:** Erstelle auf geeigneter Hardware LoRA-Adapter und vergleiche ihre Antworten mit denen des Basismodells.
+
+## Verwendete Open Source Projekte
+
+* **JupyterLab** bereitet Dokumente, Quellcode und Bilder auf.
+* **Qdrant** indexiert die erzeugten Parquet-Dateien.
+* **Open WebUI** greift über RAG und MCP auf die Knowledge Base zu und liefert Dateien über einen eigenen Webserver aus.
+* **LoRA** nutzt Fachfragen aus Open WebUI und RAG-Antworten für das Modelltraining.
+
+## Architektur
+
+```mermaid
+flowchart TD
+    A["Git-Repositories und Websites kb/"] --> B["01-extract"]
+    B --> C["Parquet kb-output/rag/chunks"]
+    C --> D["02-rag / Qdrant"]
+
+    E["Open WebUI / RAG und MCP"] -->|Abfrage| D
+    A --> E
+
+    A --> F["Markdown-Fragen"]
+    F --> G["JSON / Open WebUI"]
+    G --> E
+
+    F --> H["03-lora / Dataset"]
+    D --> H
+
+    H --> I["LoRA-Training / Adapter"]
+    I --> J["vLLM / LLM"]
+
+    E <-->|OpenAI API| J
+```
+
+Alle Helm-Releases einer Instanz laufen im selben Kubernetes-Namespace. Der Namespace legt automatisch die HostPath-Verzeichnisse fest (z. B. `/data/llmeng`). Hugging Face speichert Modelle zentral unter `<global.root>/vllm/huggingface/hub/`.
+
+## Voraussetzungen
+
+Benötigt werden Kubernetes, Helm, Python 3, der NVIDIA GPU Operator (mit GPU-Sharing) sowie Zugriff auf Git, Container-Registries und Python-Pakete. Basis-Einstellungen liegen in `config/config.yaml`.
+
+**Kubernetes (k3s) mit Headlamp und GPU Operator installieren (wenn nicht vorhanden)**
+
+    curl -sfL https://raw.githubusercontent.com/mc-b/lerncloud/main/services/k3scontrol.sh | sudo bash -
+    curl -sfL https://raw.githubusercontent.com/mc-b/lerncloud/main/services/k3scontroladdons.sh | sudo bash - 
+    curl -sfL https://raw.githubusercontent.com/mc-b/lerncloud/refs/heads/main/services/nvidia-gpu-operator.sh | bash -     
+
+**Gemeinsamen Hugging-Face-Cache auf dem Ubuntu-Host nutzen**
+
+Damit die Hugging-Face-CLI (hf) auf dem Host dieselben Modelle wie die Pods findet, auf jedem beteiligten Storage-Node einmalig `/etc/environment` mit `sudoedit /etc/environment` öffnen und wie folgt ergänzen:
+
+    HF_HUB_CACHE=/data/vllm/huggingface/hub
+    
+HF CLI installieren
+
+    curl -LsSf https://hf.co/cli/install.sh | bash  
+    
+LLM Cache anzeigen
+
+    hf cache ls      
+    
+**Repository clonen**
+    
+```bash    
+git clone https://github.com/mc-b/llmeng.gb10 
+cd llmeng.gb10  
+```
+
+**HostPath-Verzeichnisse vorbereiten und Dateien kopieren:**
+
+```bash
+NS=llmeng
+DATA_ROOT=$(python3 config/instance.py "$NS" data-root)
+PROJECT_ROOT=$(python3 config/instance.py "$NS" project-root)
+MODEL_PROFILE=$(python3 config/instance.py "$NS" llm-profile)
+HF_CACHE=$(python3 config/instance.py "$NS" hf-cache)
+sudo install -d -o 1000 -g 1000 \
+    "${PROJECT_ROOT:?PROJECT_ROOT is missing}/" "$DATA_ROOT" \
+    "$DATA_ROOT"/{kb,kb-output,jupyterlab,vllm,open-webui} \
+    "$DATA_ROOT"/kb-output/{qdrant,qdrant/storage,lora,images} \
+    "$HF_CACHE" "$HF_CACHE/hub" \
+    "$DATA_ROOT"/open-webui/{open-webui,open-webui/data,open-webui/cache}
+    
+sudo rsync -a --checksum --chown=1000:1000 \
+    --exclude='__pycache__/' \
+    --exclude='.ipynb_checkpoints/' \
+    notebooks lib config prompts \
+    "${PROJECT_ROOT:?PROJECT_ROOT is missing}/"
+
+sudo rsync -aR --checksum --chown=1000:1000 \
+    helm/llm/models \
+    "${PROJECT_ROOT:?PROJECT_ROOT is missing}/"
+```
+
+Alle Verzeichnisse müssen auf dem Ziel-Node liegen und für UID/GID `1000:1000` beschreibbar sein.
+
+## Installation (alles auf GB10 Rechner)
+
+```bash
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+    -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m 
+    
+helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml --wait
+
+helm upgrade --install open-webui ./helm/open-webui -n "$NS" -f config/config.yaml --wait --timeout 30m
+    
+helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.yaml --wait --timeout 120m
+```
+
+* Übergib `-f config/config.yaml` bei jedem Helm-Befehl.
+* `global.root` ist der Basispfad. Der Namespace wird angehängt; der Projektcode liegt darunter in `project/`.
+* JupyterLab und Open WebUI nutzen standardmässig NodePorts, alle anderen Dienste ClusterIP. Modelle lassen sich bei Bedarf per `--set service.type=NodePort` freischalten.
+* Ingress und API-Keys sind in den Charts konfigurierbar.
+
+
+## Verteilte Installation (GB10 nur LLM, Rest z.B. auf Terra Mini PC)
+
+### Auf dem GB10 (z.B. DGX Spark) Rechner
+
+**Qwen3.6-35B-A3B** ist ein Mixture-of-Experts-Modell mit insgesamt 35 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind; die NVFP4-Quantisierung reduziert den Speicherbedarf. Es läuft auf **NodePort 30016** mit deaktiviertem Thinking, automatischem Tool-Calling, 131’072 Tokens Kontextlänge und bis zu 16 parallelen Anfragen.
+
+```bash
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+    -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+```
+
+**Weitere Modelle**:
+
+**Qwen3.5-2B** ist ein kompaktes Sprachmodell mit zwei Milliarden Parametern, das sich für einfache Aufgaben und den Betrieb mit begrenzten Ressourcen eignet. Es läuft auf **NodePort 30002** mit deaktiviertem Thinking, automatischem Tool-Calling, 16’384 Tokens Kontextlänge und bis zu zwei parallelen Anfragen.
+
+```bash
+MODEL_PROFILE=qwen35-2b
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+    -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+```
+
+**gpt-oss-20b** ist ein offenes Mixture-of-Experts-Modell von OpenAI mit rund 21 Milliarden Parametern, von denen pro Token etwa 3,6 Milliarden aktiv sind. Es läuft auf **NodePort 30012** mit **Thinking aktiviert**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu vier parallelen Anfragen.
+
+```bash
+MODEL_PROFILE=gptoss20b
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+    -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+```
+
+**Nemotron-3-Nano-Omni-30B-A3B** ist ein multimodales Mixture-of-Experts-Modell von NVIDIA mit 30 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind. Es läuft auf **NodePort 30013** mit **aktiviertem Thinking**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu acht parallelen Anfragen.
+
+```bash
+MODEL_PROFILE=nemotron3
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+    -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+```
+
+Die vier Modelle eignen sich für unterschiedliche Aufgaben auf dem GB10:
+
+- **Qwen3.5-2B** ist das kleine Modell für einfache Aufgaben und schnelle Antworten bei geringem Speicherbedarf.
+- **Qwen3.6-35B-A3B-NVFP4** eignet sich für anspruchsvollere Textaufgaben und Tool-Calling. Dank seiner Mixture-of-Experts-Architektur und Quantisierung bleibt es auf dem GB10 betreibbar.
+- **gpt-oss-20b** eignet sich für komplexere Aufgaben, bei denen das Modell vor der Antwort nachdenken soll, beispielsweise beim Programmieren oder Analysieren.
+- **Nemotron-3-Nano-Omni-30B-A3B** ergänzt die Textmodelle um die Verarbeitung von Bildern, Audio und Video und eignet sich damit für multimodale Aufgaben.
+    
+### Auf beliebigen Rechner mit Kubernetes 
+
+Jupyter-Lab Installation mit llmeng-Erweiterungen ausführen. Mittels `LLM_URL` wird die Verbindung zum Base-Model (von oben) eingerichtet.
+
+Als User `ubuntu`: 
+
+    curl -sfL https://raw.githubusercontent.com/mc-b/lerncloud/main/services/jupyter-lab.sh | LLM_URL=http://<URL + Port von oben>/v1 bash -
+
+## Zugriffsinformationen
+
+| Dienst | Zugriff |
+|---|---|
+| Open WebUI | `http://cluster.example:30080` |
+| JupyterLab | `http://cluster.example:30008` |
+| Qdrant | `http://qdrant:6333` (intern), (extern: NodePort 30033) |
+| Qwen3.6 | `http://qwen36:8000/v1` (intern), (extern: NodePort 30016) |
+| MCP | `http://open-webui-mcp:8000/mcp` (intern) |
+
+**Status und Zugangsdaten abfragen:**
+
+```bash
+kubectl -n "$NS" get pods,svc
+
+kubectl -n "$NS" get secret open-webui-secret -o jsonpath='{.data.WEBUI_ADMIN_PASSWORD}' | base64 -d; echo
+kubectl -n "$NS" get secret jupyterlab-secret -o jsonpath='{.data.JUPYTER_TOKEN}' | base64 -d; echo
+```
+
+* **Open WebUI:** Login mit `admin@lerncloud.local`. Dateiausgabe läuft über `/kb-files/`.
+* **JupyterLab:** Login mit dem Token. Dateiausgabe läuft über `/files/`. Es dient mit Schreibzugriff auf die Host-Daten als Engineering-Umgebung.
+
+## Datenstruktur und Konfiguration
+
+```text
+${DATA_ROOT}/                  Instanz (Host und JupyterLab)
+  project/                    Projekt-Checkout
+    prompts/                  Zusätzliche Fragen für Open WebUI
+  kb/<repository>/            Git-Repositories, Originaldateien
+  kb-output/
+    rag/chunks/                Parquet pro Originaldatei
+    qdrant/storage/            Qdrant-Datenbank
+    qdrant/state/              Indexierungsstatus
+    qdrant/snapshots/          Exportierte Snapshots
+    images/                    Extrahierte Bilder, Vorschauen und Cache
+    tables/                    Erkannte Tabellen
+    prompts/                   Open-WebUI-JSON
+    lora/datasets/             Datasets
+    lora/adapters/             Adapter
+    lora/evaluation/           Auswertung
+    lora/benchmarks/           Benchmark
+  vllm/runtime/<release>/      Modell-Laufzeitcache
+  jupyterlab/                  Persistentes Jupyter-Home
+  open-webui/<release>/data/   Open-WebUI-Datenbank
+  open-webui/<release>/cache/  MCP-Cache
+
+<global.root>/vllm/huggingface/hub/   Gemeinsamer Hugging-Face-Modellcache
+```
+
+* **Caches:** vLLM, JupyterLab und der MCP-Server teilen sich `HF_HUB_CACHE` (auch als `SENTENCE_TRANSFORMERS_HOME`). `HF_HOME` sowie Laufzeitcaches (CUDA, Triton, FastEmbed) bleiben getrennt. Der Open-WebUI-Hauptcontainer nutzt seinen eigenen Cache. Bei Multi-Node-Setups ist der HostPath-Cache pro Node lokal.
+* **Konfiguration:** 
+  * `config/config.yaml`: Basispfad, Service-URLs, Qdrant-Collection, Vektornamen und Embedding-Modelle.
+  * `config/config.py`: Liest die YAML-Werte und ergänzt Python-/RAG-Settings.
+  * `config/lora_config.py`: Trainingseinstellungen (Scopes und Pfade kommen aus `config.py`).
+  * `config/sources.yaml`: Zentrale Pflege aller Repositories und RAG-Kategorien.
+  * `config/topics.yaml`: Virtuelle Themenbereiche über mehrere Quellen; Kontrolle in Notebook 05, Payload-Abgleich in Notebook 06 (siehe [Konfiguration](CONFIGURATION.md#virtuelle-themenbereiche-topics)).
+  * Helm-Modellprofile: Modell-ID und Inferenzparameter.
+
+Die Notebooks 02, 03, 04 und 06 melden den Fortschritt nach jeweils 10 geprüften Dateien (`LOG_EVERY`) und beim Abschluss. Der Zeitstempel ist wie im JSONL-Protokoll in UTC. Bei der Extraktion zählt `chunks` die in diesem Lauf geschriebenen Chunks. Wiederverwendete Dateien erhöhen nur `scanned` und `skipped`.
+
+### Dateilinks und Zugriff aus Open WebUI
+
+Pfade in Parquet und Qdrant bleiben neutral; die konkreten URLs entstehen erst bei der Ausgabe:
+
+| Gespeicherter Pfad | JupyterLab | Open WebUI (RAG und MCP) |
+|---|---|---|
+| `bahnonline/Rollmaterial.pdf`, Seite 7 | `/files/kb/bahnonline/Rollmaterial.pdf#page=7` | `/kb-files/kb/bahnonline/Rollmaterial.pdf#page=7` |
+| `bahnonline/RhB.jpg` | `/files/kb/bahnonline/RhB.jpg` | `/kb-files/kb/bahnonline/RhB.jpg` |
+| `out/images/RhB.png` | `/files/kb-output/images/RhB.png` | `/kb-files/kb-output/images/RhB.png` |
+
+Bei JPG- und JPEG-Treffern lädt Open WebUI die Vorschau über die Adresse des Originals mit `?thumbnail=1`. Der Server liest `thumbnail_path` aus demselben Qdrant-Treffer. Fehlt die Vorschau oder ist sie beschädigt, erzeugt er sie im Arbeitsspeicher aus dem Original mit maximal 480 Pixeln Kantenlänge. Ein Klick öffnet die Originaldatei. Die Änderung erfordert keine Neuindexierung.
+
+* **URL-Generierung:** RAG und MCP nutzen `kb_file_links.py`. Der Adapter `kb_rag_links.py` ergänzt bei RAG-Abfragen die nötigen URL- und Markdown-Felder für das LLM.
+* **Sicherheit & Auslieferung:** `/kb-files/` ist direkt in Open WebUI integriert und prüft Login sowie Leserechte. Es werden nur Dateien ausgeliefert, die exakt in der Qdrant-Collection referenziert sind. `kb/` und `kb-output/images/` sind schreibgeschützt gemountet. PDFs, Rasterbilder und Textdateien werden inline angezeigt (inkl. Byte-Range-Support), andere Formate wie HTML oder SVG als Download. JupyterLab und Open WebUI behalten getrennte Sitzungen.
+
+
+## Installation entfernen
+
+```bash
+helm list -n "$NS"
+helm uninstall jupyterlab open-webui qdrant qwen36 -n "$NS"
+kubectl delete ns "$NS"
+```
+
+- - -
+
+## Entwicklung und Einsatz künstlicher Intelligenz
+
+Dieses Projekt wurde in Zusammenarbeit mit generativer künstlicher Intelligenz entwickelt.
+
+Die fachliche Konzeption, Anforderungsdefinition, Architekturentscheidungen, Qualitätssicherung und Projektverantwortung liegen bei mc-b.
+
+Wesentliche Teile des Programmcodes, der Konfigurationen, der Dokumentation und der Jupyter Notebooks wurden unter Verwendung von ChatGPT (OpenAI) generiert und im Rahmen der Projektentwicklung überprüft und weiterentwickelt.
+
+## Lizenz
+
+Copyright © 2026 Marcel (mc-b) Bernet, Schweiz, soweit urheberrechtlich geschützt.
+
+* Software und Programmcode – [MIT](https://raw.githubusercontent.com/spdx/license-list-data/main/text/MIT.txt)
+* Dokumentation und Schulungsunterlagen – [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+* Inhalte Dritter – [THIRD_PARTY.md](THIRD_PARTY.md)
+
+Weitere Informationen siehe [LICENSE](LICENSE).

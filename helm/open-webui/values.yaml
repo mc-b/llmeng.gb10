@@ -1,0 +1,61 @@
+global: {} # gemeinsame Werte: -f config/config.yaml
+
+# Kurze Service-Namen gelten innerhalb des Release-Namespace.
+llm:
+  apiKey: dummy
+  baseModel: ""  # leer = automatisch ermitteln
+
+qdrant:
+  apiKey: ""
+
+embedding:
+  hfToken: ""
+  topK: 12
+  testQuery: Kubernetes
+
+mcp:
+  deploy: true
+  url: ""  # leer = http://<release>-mcp:8000/mcp
+  apiKey: ""  # nur bei externem MCP
+  image: ""  # leer = webui.image
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "4", memory: 6Gi}
+
+lora:
+  prefix: ""
+  models:
+    epoch1: ""
+    epoch5: ""
+    epoch10: ""
+    epoch20: ""
+
+webui:
+  name: KB
+  image: ghcr.io/open-webui/open-webui:main
+  imagePullPolicy: IfNotPresent
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "4", memory: 4Gi}
+
+service:
+  type: NodePort
+  nodePort: 30080  
+
+admin:
+  email: admin@lerncloud.local
+  password: "insecure"  # "" automatisch generiert, bei Upgrade aus Secret übernommen
+  secretKey: ""  # automatisch generiert, bei Upgrade aus Secret übernommen
+
+prompts:
+  enabled: true  # Markdown-Dateien unter <global.root>/<namespace>/project/prompts
+
+bootstrap:
+  image: ""  # leer = webui.image (enthält PyYAML für Prompt-Frontmatter)
+  timeoutSeconds: 1800
+
+ingress:
+  enabled: false
+  className: traefik
+  host: webui.example.lan
+  tlsSecret: ""

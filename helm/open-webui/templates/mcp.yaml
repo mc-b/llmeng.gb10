@@ -1,0 +1,98 @@
+{{- if .Values.mcp.deploy }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-mcp
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kb.selector" . | nindent 6 }}
+      app.kubernetes.io/component: mcp
+  template:
+    metadata:
+      labels:
+        {{- include "kb.selector" . | nindent 8 }}
+        app.kubernetes.io/component: mcp
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+        checksum/values: {{ toJson .Values | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: kb-mcp
+          image: {{ default .Values.webui.image .Values.mcp.image | quote }}
+          imagePullPolicy: {{ .Values.webui.imagePullPolicy }}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              python -m pip install --no-cache-dir --disable-pip-version-check 'mcp>=1.12,<2' 'qdrant-client>=1.14,<2' 'fastembed>=0.5,<1'
+              python -c 'import sentence_transformers' || python -m pip install --no-cache-dir --disable-pip-version-check 'sentence-transformers>=3,<6'
+              exec python /opt/kb/server.py
+          ports:
+            - name: mcp
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-settings
+          env:
+            - name: QDRANT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secret
+                  key: QDRANT_API_KEY
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secret
+                  key: HF_TOKEN
+            - name: HF_HOME
+              value: /cache/huggingface
+            - name: SENTENCE_TRANSFORMERS_HOME
+              value: /cache/huggingface
+            - name: FASTEMBED_CACHE_PATH
+              value: /cache/fastembed
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+          volumeMounts:
+            - name: assets
+              mountPath: /opt/kb
+              readOnly: true
+            - name: cache
+              mountPath: /cache
+      volumes:
+        - name: assets
+          configMap:
+            name: {{ .Release.Name }}-assets
+        - name: cache
+          hostPath:
+            path: {{ printf "%s/%s/%s/cache" (.Values.global.root | trimSuffix "/") .Release.Namespace .Release.Name | quote }}
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-mcp
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kb.selector" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+  ports:
+    - name: mcp
+      port: 8000
+      targetPort: mcp
+{{- end }}

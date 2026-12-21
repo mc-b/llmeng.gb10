@@ -1,0 +1,24 @@
+model: nvidia/Gemma-4-26B-A4B-NVFP4
+env: {}
+args:
+- --trust-remote-code
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.60'
+- --max-model-len
+- '32768'
+- --max-num-seqs
+- '8'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-dtype
+- auto
+- --enable-prefix-caching
+- --enable-auto-tool-choice
+- --tool-call-parser
+- gemma4
+- --reasoning-parser
+- gemma4
+- --default-chat-template-kwargs
+- '{"enable_thinking": true}'

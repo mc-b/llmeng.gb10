@@ -1,0 +1,45 @@
+# Lizenz
+
+Copyright © 2026 Marcel (mc-b) Bernet, Schweiz, soweit urheberrechtlich geschützt.
+
+Dieses Repository enthält sowohl von Menschen erstellte
+als auch mit Unterstützung generativer künstlicher
+Intelligenz erzeugte Inhalte.
+
+Die nachfolgenden Lizenzbestimmungen gelten im Umfang
+der dem Herausgeber zustehenden Rechte.
+
+## Software
+
+Der in diesem Repository enthaltene Programmcode,
+einschliesslich Python-Scripts, Shell-Scripts,
+Kubernetes-Manifeste, Helm-Charts und Code-Zellen
+in Jupyter Notebooks, wird unter der MIT-Lizenz
+bereitgestellt.
+
+Siehe [MIT License](LICENSES/MIT.txt).
+
+## Dokumentation und Schulungsunterlagen
+
+Dokumentationen, Schulungsunterlagen, Präsentationen,
+Grafiken, Übungen, Prompts und Markdown-Zellen in
+Jupyter Notebooks werden unter der Creative Commons
+Namensnennung – Weitergabe unter gleichen Bedingungen
+4.0 International Lizenz (CC BY-SA 4.0) bereitgestellt.
+
+Siehe [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt).
+
+## Inhalte Dritter
+
+Ausgenommen sind Inhalte Dritter, insbesondere externe
+Git-Repositories, heruntergeladene Webseiten, Dokumente,
+Bilder, Standards, XML-Schemas, Datensätze und KI-Modelle.
+
+Für diese gelten die jeweiligen ursprünglichen
+Lizenz- und Nutzungsbedingungen.
+
+## Nicht urheberrechtlich geschützte Inhalte
+
+Für Inhalte, die keinem urheberrechtlichen Schutz
+unterliegen, werden durch diese Lizenz keine zusätzlichen
+Nutzungsbeschränkungen begründet.

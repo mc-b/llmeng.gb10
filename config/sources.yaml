@@ -1,0 +1,59 @@
+# Repositories
+repositories:
+  aws:
+    url: https://gitlab.com/ch-tbz-wb/Stud/aws-base.git
+
+# Gruppen von Repositories, welche logisch eine Einheit bilden
+groups:
+  autoshop-ms:
+    shop:
+      url: https://gitlab.com/ch-mc-b/autoshop-ms/app/shop.git
+    backoffice:
+      url: https://gitlab.com/ch-mc-b/autoshop-ms/app/backoffice.git
+    management:
+      url: https://gitlab.com/ch-mc-b/autoshop-ms/app/management.git
+    org:
+      url: https://gitlab.com/ch-mc-b/autoshop-ms/gitlab-profile.git      
+      
+  tbz-it:
+    # viele Bilder
+    #m169:
+    #  url: https://gitlab.com/ch-tbz-it/Stud/m169/m169.git
+    #ki-kompetenz:
+    #  url: https://gitlab.com/ch-tbz-it/Stud/allgemein/ki-kompetenz.git    
+    #m324:
+    #  url: https://gitlab.com/ch-tbz-it/Stud/m324.git
+    m300:
+      url: https://gitlab.com/ch-tbz-it/Stud/m300/m300-bivo2021.git
+    #m347:
+    #  url: https://gitlab.com/ch-tbz-it/Stud/m347.git 
+  tbz-hf:
+    iaca:
+      url: https://github.com/mc-b/terra
+    cna:
+      url: https://gitlab.com/ch-tbz-wb/Stud/CnA                
+
+# Webseiten 
+websites:
+  ech:
+    url: https://www.ech.ch/de
+    only_once: true    
+    depth: 3
+    include:
+      - /de/**
+      - /sites/default/files/**
+      - /xmlns/**
+    exclude:
+      - /de/user/**
+      - /de/search/**
+    documents: [pdf, xsd, xml]
+    max_pages: 60
+  bahnbilder:
+    url: https://bahnbilder.ch/browse/ch/7
+    only_once: true    
+    depth: 3
+    images_only: true
+    max_pages: 50
+    max_files: 50
+
+  

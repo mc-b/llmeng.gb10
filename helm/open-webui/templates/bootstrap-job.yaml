@@ -1,0 +1,54 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-bootstrap
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  activeDeadlineSeconds: {{ .Values.bootstrap.timeoutSeconds }}
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: bootstrap
+          image: {{ default .Values.webui.image .Values.bootstrap.image | quote }}
+          imagePullPolicy: {{ .Values.webui.imagePullPolicy }}
+          command: ["python", "/opt/kb/bootstrap.py"]
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-settings
+            - secretRef:
+                name: {{ .Release.Name }}-secret
+          env:
+            - name: WEBUI_URL
+              value: {{ printf "http://%s-webui:8080" .Release.Name | quote }}
+            - name: PROJECT_ROOT
+              value: /opt/project
+            - name: LLM_PROFILE
+              value: {{ required "config/config.yaml: global.llm.profile fehlt" .Values.global.llm.profile | quote }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            {{- if .Values.prompts.enabled }}
+            - name: PROMPTS_PROJECT_ROOT
+              value: /opt/project
+            {{- end }}
+          volumeMounts:
+            - name: assets
+              mountPath: /opt/kb
+              readOnly: true
+            - name: project
+              mountPath: /opt/project
+              readOnly: true
+      volumes:
+        - name: assets
+          configMap:
+            name: {{ .Release.Name }}-assets
+        - name: project
+          hostPath:
+            path: {{ printf "%s/%s/project" (trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root)) .Release.Namespace | quote }}
+            type: Directory

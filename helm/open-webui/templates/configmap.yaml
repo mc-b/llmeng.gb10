@@ -1,0 +1,61 @@
+{{- if and .Values.mcp.deploy .Values.mcp.apiKey }}
+{{- fail "mcp.apiKey is only supported with an external MCP server (mcp.deploy=false)" }}
+{{- end }}
+{{- $qdrant := .Values.global.qdrant }}
+{{- $embedding := .Values.global.embedding }}
+{{- $llm := .Values.global.llm }}
+{{- $qdrantUrl := required "config/config.yaml: global.qdrant.url fehlt" $qdrant.url }}
+{{- if regexMatch "^http://(localhost|127[.]0[.]0[.]1):30033/?$" $qdrantUrl }}
+{{- $qdrantUrl = "http://qdrant:6333" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-settings
+  namespace: {{ .Release.Namespace }}
+data:
+  QDRANT_URL: {{ $qdrantUrl | quote }}
+  LLM_URL: {{ required "config/config.yaml: global.llm.url fehlt" $llm.url | quote }}
+  MCP_URL: {{ include "kb.mcpUrl" . | quote }}
+  QDRANT_COLLECTION: {{ required "config/config.yaml: global.qdrant.collection fehlt" $qdrant.collection | quote }}
+  DENSE_NAME: {{ required "config/config.yaml: global.qdrant.dense fehlt" $qdrant.dense | quote }}
+  SPARSE_NAME: {{ required "config/config.yaml: global.qdrant.sparse fehlt" $qdrant.sparse | quote }}
+  BM25_MODEL: {{ required "config/config.yaml: global.embedding.bm25 fehlt" $embedding.bm25 | quote }}
+  EMBED_MODEL: {{ required "config/config.yaml: global.embedding.model fehlt" $embedding.model | quote }}
+  RAG_EMBEDDING_MODEL: {{ required "config/config.yaml: global.embedding.model fehlt" $embedding.model | quote }}
+  TOP_K: {{ default 12 .Values.embedding.topK | quote }}
+  TEST_QUERY: {{ default "Kubernetes" .Values.embedding.testQuery | quote }}
+  APPNAME: {{ .Values.webui.name | quote }}
+  WEBUI_NAME: {{ .Values.webui.name | quote }}
+  OPENAI_API_BASE_URLS: {{ required "config/config.yaml: global.llm.url fehlt" $llm.url | quote }}
+  BASE_MODEL: {{ .Values.llm.baseModel | quote }}
+  LORA_PREFIX: {{ .Values.lora.prefix | quote }}
+  LORA_MODEL_1: {{ .Values.lora.models.epoch1 | quote }}
+  LORA_MODEL_5: {{ .Values.lora.models.epoch5 | quote }}
+  LORA_MODEL_10: {{ .Values.lora.models.epoch10 | quote }}
+  LORA_MODEL_20: {{ .Values.lora.models.epoch20 | quote }}
+  MCP_ALLOWED_HOSTS: {{ printf "%s-mcp:*,%s-mcp.%s:*,%s-mcp.%s.svc:*,%s-mcp.%s.svc.cluster.local:*,localhost:*,127.0.0.1:*" .Release.Name .Release.Name .Release.Namespace .Release.Name .Release.Namespace .Release.Name .Release.Namespace | quote }}
+  RETRIEVAL_SOURCE_METADATA_KEYS: "title,path,url,source_url,image_url,thumbnail_url,caption_url,image_markdown,doc_id,chunk_id,FileType,category,areas,origin,language,namespace,record_type,chunk_type,source_type,source_page,railway,vehicle_classes,vehicle_numbers,image_id,image_path,thumbnail_path,image_type,scene_type,original_caption,caption_path,description,inventory_kind,inventory_status,in_collection,symbol,qualified_symbol,call_names,call_sites,commands,resource_keys,references,images,ports,heading_path,tables,object_keys,selector_labels,pod_labels,xsd_elements,xsd_attributes,xsd_types,xsd_type_refs,xsd_enumerations,xsd_schema_locations,xsd_import_namespaces"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-assets
+  namespace: {{ .Release.Namespace }}
+data:
+  bootstrap.py: |-
+{{ .Files.Get "files/bootstrap.py" | indent 4 }}
+  sync-admin.py: |-
+{{ .Files.Get "files/sync-admin.py" | indent 4 }}
+  server.py: |-
+{{ .Files.Get "files/server.py" | indent 4 }}
+  search.py: |-
+{{ .Files.Get "files/search.py" | indent 4 }}
+  kb_file_links.py: |-
+{{ .Files.Get "files/kb_file_links.py" | indent 4 }}
+  kb_rag_links.py: |-
+{{ .Files.Get "files/kb_rag_links.py" | indent 4 }}
+  sitecustomize.py: |-
+{{ .Files.Get "files/sitecustomize.py" | indent 4 }}
+  kb_webui_files.py: |-
+{{ .Files.Get "files/kb_webui_files.py" | indent 4 }}

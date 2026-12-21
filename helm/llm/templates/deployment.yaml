@@ -1,0 +1,148 @@
+{{- $model := required "Modellprofil wählen: -f helm/llm/models/<modell>.yaml" .Values.model -}}
+{{- $base := trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root) -}}
+{{- $root := printf "%s/%s" $base .Release.Namespace -}}
+{{- $hfHub := printf "%s/vllm/huggingface/hub" $base -}}
+{{- $runtime := printf "%s/vllm/runtime/%s" $root .Release.Name -}}
+{{- if and .Values.lora.enabled (not .Values.lora.adapters) }}{{ fail "lora.enabled benötigt lora.adapters" }}{{ end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "llm.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  progressDeadlineSeconds: 7500
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "llm.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      hostIPC: {{ .Values.hostIPC }}
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      containers:
+        - name: vllm
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["vllm", "serve"]
+          securityContext:
+            privileged: {{ .Values.privileged }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          env:
+            - name: VLLM_ENGINE_READY_TIMEOUT_S
+              value: "1800"
+            - name: HF_HOME
+              value: {{ printf "%s/huggingface" $runtime | quote }}
+            - name: HF_HUB_CACHE
+              value: {{ $hfHub | quote }}
+            - name: VLLM_CACHE_ROOT
+              value: {{ printf "%s/cache" $runtime | quote }}
+            - name: FLASHINFER_WORKSPACE_BASE
+              value: {{ printf "%s/flashinfer" $runtime | quote }}
+            - name: TRITON_CACHE_DIR
+              value: {{ printf "%s/triton" $runtime | quote }}
+            - name: CUDA_CACHE_PATH
+              value: {{ printf "%s/cuda" $runtime | quote }}
+            - name: TORCHINDUCTOR_CACHE_DIR
+              value: {{ printf "%s/torchinductor" $runtime | quote }}
+            - name: XDG_CACHE_HOME
+              value: {{ printf "%s/xdg" $runtime | quote }}
+            {{- if .Values.api.enabled }}
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "llm.apiSecret" . }}
+                  key: {{ .Values.api.key | quote }}
+            {{- end }}
+            {{- with .Values.huggingface.existingSecret }}
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $.Values.huggingface.key | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.env }}
+            {{- if has $key (list "HF_HOME" "HF_HUB_CACHE") }}{{ fail (printf "env.%s wird zentral abgeleitet" $key) }}{{ end }}
+            - name: {{ $key }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+          args:
+            - {{ $model | quote }}
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - {{ .Values.service.port | toString | quote }}
+            {{- with .Values.servedModelName }}
+            - "--served-model-name"
+            - {{ . | quote }}
+            {{- end }}
+            {{- with .Values.revision }}
+            - "--revision"
+            - {{ . | quote }}
+            {{- end }}
+            {{- range .Values.args }}
+            - {{ . | toString | quote }}
+            {{- end }}
+            {{- if .Values.lora.enabled }}
+            - "--enable-lora"
+            - "--max-loras"
+            - {{ .Values.lora.maxLoras | toString | quote }}
+            - "--max-lora-rank"
+            - {{ .Values.lora.maxRank | toString | quote }}
+            - "--lora-dtype"
+            - {{ .Values.lora.dtype | quote }}
+            - "--lora-modules"
+            {{- range .Values.lora.adapters }}
+            - {{ dict "name" (required "LoRA-Name fehlt" .name) "path" (printf "%s/kb-output/lora/%s" $root (required "relativer LoRA-Pfad fehlt" .path)) | toJson | quote }}
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: {{ printf "%s/vllm" $root | quote }}
+            - name: hf-cache
+              mountPath: {{ $hfHub | quote }}
+            {{- if .Values.lora.enabled }}
+            - name: lora
+              mountPath: {{ printf "%s/kb-output/lora" $root | quote }}
+              readOnly: true
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 720
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+      volumes:
+        - name: cache
+          hostPath:
+            path: {{ printf "%s/vllm" $root | quote }}
+            type: Directory
+        - name: hf-cache
+          hostPath:
+            path: {{ $hfHub | quote }}
+            type: Directory
+        {{- if .Values.lora.enabled }}
+        - name: lora
+          hostPath:
+            path: {{ printf "%s/kb-output/lora" $root | quote }}
+            type: Directory
+        {{- end }}

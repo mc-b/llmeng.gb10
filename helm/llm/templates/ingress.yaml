@@ -1,0 +1,46 @@
+{{- if .Values.ingress.enabled }}
+{{- $path := include "llm.path" . }}
+{{- if not (regexMatch "^(/[a-zA-Z0-9._-]+)+$" $path) }}{{ fail "ingress.path muss ein eindeutiger Präfix wie /qwen36 sein (ohne /v1)" }}{{ end }}
+{{- if not (or .Values.ingress.tls.clusterIssuer .Values.ingress.tls.secretName) }}{{ fail "ingress.tls.clusterIssuer oder vorhandenes ingress.tls.secretName setzen" }}{{ end }}
+apiVersion: {{ .Values.ingress.middlewareApiVersion }}
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-strip
+  namespace: {{ .Release.Namespace }}
+spec:
+  stripPrefix:
+    prefixes:
+      - {{ $path | quote }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: {{ .Values.ingress.entryPoints | quote }}
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s-strip@kubernetescrd" .Release.Namespace .Release.Name | quote }}
+    {{- with .Values.ingress.tls.clusterIssuer }}
+    cert-manager.io/cluster-issuer: {{ . | quote }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ include "llm.tlsSecret" . }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: {{ printf "%s/v1" $path | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "llm.name" . }}
+                port:
+                  number: {{ .Values.service.port }}
+{{- end }}

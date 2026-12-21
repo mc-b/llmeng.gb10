@@ -1,0 +1,26 @@
+# open-webui
+
+Installation und Konfiguration siehe [README.md](../../README.md). Die Einstellungen stehen in `values.yaml`; `helm show values ./helm/open-webui` zeigt alle Standardwerte. Für jede Installation und jedes Upgrade `-f config/config.yaml` übergeben (vom Projekt-Checkout aus). Die HostPath-Verzeichnisse ergeben sich aus den gemeinsamen Basispfaden und dem Release-Namespace.
+
+## Bootstrap-Job
+
+Der Job prüft die WebUI-Anmeldung und wartet auf die tatsächliche Qdrant-Bereitschaft (`/readyz` und die Collections-API). Qdrant bleibt im selben Namespace über die konfigurierte interne Service-URL erreichbar (standardmässig `http://qdrant:6333`). Eine fehlende oder leere Collection ist bei einer Neuinstallation zulässig. Die Host-Adresse `http://localhost:30033` für lokales JupyterLab wird im Open-WebUI-Chart auf `http://qdrant:6333` umgesetzt; externe Qdrant-URLs bleiben unverändert.
+
+Die Provisionierungsschritte werden bis zu dreimal versucht. Der Job selbst kann nach einem Fehlschlag zweimal erneut gestartet werden, innerhalb von `bootstrap.timeoutSeconds`. Vorhandene KB-Ressourcen, Prompts und Modellprofile werden beim erneuten Lauf abgeglichen, statt erneut angelegt. Projekt-Prompts für noch nicht konfigurierte Wissensbereiche werden mit einer Warnung importiert; Notebook-Exporte prüfen die Scopes weiterhin strikt.
+
+Ist vLLM noch nicht erreichbar (z. B. während eines Modell-Downloads), verwendet der Job das konfigurierte Modell aus `project/helm/llm/models/<global.llm.profile>.yaml`, beziehungsweise `llm.baseModel`, sofern gesetzt. Die Modellprofile werden ohne Warten auf den Modell-Download angelegt. Auch eine noch nicht erreichbare Qdrant-Collection oder ein MCP-Server blockiert die Anlage der Modellprofile nicht. Erst danach werden Embedding, Retrieval, MCP und Sichtbarkeit geprüft. Fehlgeschlagene Funktionstests sind Warnungen; Fehler beim eigentlichen Speichern der Einträge bleiben Job-Fehler. Bei einem späteren Helm-Upgrade werden die Einträge mit den tatsächlich verfügbaren Modellen abgeglichen.
+
+Erneut ausführen und Logs prüfen:
+
+```bash
+NS=llmeng
+helm upgrade --install open-webui ./helm/open-webui -n "$NS" \
+    -f config/config.yaml --wait --timeout 45m
+kubectl -n "$NS" logs -l job-name=open-webui-bootstrap --all-containers --prefix --tail=-1
+```
+
+Offline-Regressionsprüfungen vom Projekt-Checkout aus:
+
+```bash
+python3 -m unittest discover -s tests -v
+```

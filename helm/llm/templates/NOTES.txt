@@ -1,0 +1,11 @@
+Modell: {{ .Values.model }}
+Interne API: http://{{ .Release.Name }}:{{ .Values.service.port }}/v1
+{{ if .Values.ingress.enabled -}}
+Ingress: https://{{ .Values.ingress.host }}{{ include "llm.path" . }}/v1
+{{ end -}}
+{{ if eq .Values.service.type "NodePort" -}}
+NodePort: kubectl -n {{ .Release.Namespace }} get svc {{ .Release.Name }}
+{{ end -}}
+{{ if .Values.api.enabled -}}
+API-Key: kubectl -n {{ .Release.Namespace }} get secret {{ include "llm.apiSecret" . }} -o jsonpath='{.data.{{ .Values.api.key }}}' | base64 -d; echo
+{{ end -}}

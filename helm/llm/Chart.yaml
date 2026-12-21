@@ -1,0 +1,6 @@
+apiVersion: v2
+name: llm
+version: 14.0.0
+appVersion: v0.35.0
+description: vLLM auf NVIDIA GB10, mit Traefik und optionalen LoRA-Adaptern
+type: application

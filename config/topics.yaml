@@ -1,0 +1,44 @@
+# Logische Themen unabhängig von den Git-Repositories und Webseiten.
+# Relative Pfade/Verzeichnispräfixe innerhalb KB_ROOT.
+# Bei Webseiten geht auch der Original-URL-Pfad ab Quellenname.
+# Namen und Pfade an die tatsächlich konfigurierten Quellen anpassen
+topics:
+  aws:
+    sources:
+      - aws
+
+  microservices:
+    sources:
+      - autoshop-ms
+
+  m300:
+    sources:
+      - tbz-it/m300
+
+  iaca:
+    sources:
+      - tbz-hf/iaca
+
+  cna:
+    sources:
+      - tbz-hf/cna
+
+  ech:
+    sources:
+      - ech
+      
+  cloud:
+    sources:
+      - aws
+      - tbz-it/m300        
+      - tbz-hf/iaca
+      - tbz-hf/cna
+      
+  kubernetes:
+    sources:
+      - tbz-hf/cna
+
+  rhb:
+    sources:
+      - bahnbilder
+

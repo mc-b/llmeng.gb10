@@ -1,0 +1,26 @@
+model: nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-NVFP4
+env: {}
+args:
+- --trust-remote-code
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.40'
+- --max-model-len
+- '32768'
+- --max-num-seqs
+- '8'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-dtype
+- fp8
+- --enable-prefix-caching
+- --enable-auto-tool-choice
+- --tool-call-parser
+- qwen3_coder
+- --reasoning-parser
+- nemotron_v3
+- --default-chat-template-kwargs
+- '{"enable_thinking": true}'
+service:
+  nodePort: 30013

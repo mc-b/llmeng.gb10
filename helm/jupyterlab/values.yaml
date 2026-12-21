@@ -1,0 +1,30 @@
+global: {} # gemeinsame Werte: -f config/config.yaml
+
+image: quay.io/jupyter/scipy-notebook:2026-07-28
+imagePullPolicy: IfNotPresent
+service:
+  type: NodePort
+  nodePort: 30008
+ingress:
+  enabled: false
+  className: traefik
+  host: jupyter.example.lan
+  tlsSecret: ""
+jupyter:
+  token: "insecure" # "" automatisch erzeugt, bei Upgrade beibehalten
+  torchIndex: "" # PyPI mit CUDA-fähigen ARM64-Wheels ab Torch 2.11
+  openWebUISecret: open-webui-secret
+  openWebUIApiKey: ""
+  openAIKey: "EMPTY"
+  qdrantKey: ""
+nodeSelector:
+  nvidia.com/gpu.product: NVIDIA-GB10-SHARED
+hostIPC: true
+privileged: true # example-GPU-Profil; bei Bedarf deaktivieren
+resources:
+  requests:
+    cpu: "2"
+    memory: 8Gi
+    nvidia.com/gpu: 1
+  limits:
+    nvidia.com/gpu: 1

@@ -1,0 +1,9 @@
+global: {} # gemeinsame Werte: -f config/config.yaml
+
+image: docker.io/qdrant/qdrant
+imagePullPolicy: IfNotPresent
+qdrant:
+  apiKey: ""
+service:
+  type: ClusterIP
+  nodePort: 30033

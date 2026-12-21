@@ -1,0 +1,41 @@
+# Qwen3-8B BF16: Training und Inferenz verwenden dasselbe Basismodell.
+model: Qwen/Qwen3-8B
+servedModelName: qwen3-8b
+env:
+  VLLM_USE_RUST_FRONTEND: '0'
+args:
+- --dtype
+- bfloat16
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.30'
+- --max-model-len
+- '8192'
+- --max-num-seqs
+- '40'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-memory-bytes
+- '4294967296'
+- --enable-prefix-caching
+- --reasoning-parser
+- qwen3
+- --enable-auto-tool-choice
+- --tool-call-parser
+- hermes
+- --default-chat-template-kwargs
+- '{"enable_thinking":true}'
+
+# Adapter und Revision aus Notebook 12 übernehmen.
+lora:
+  enabled: true
+  maxLoras: 1
+  maxRank: 8
+  dtype: bfloat16
+  adapters:
+  - name: kb-v11-qwen3-8b
+    path: adapters/kb-v11-qwen3-8b
+
+service:
+  nodePort: 30018

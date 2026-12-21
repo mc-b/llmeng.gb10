@@ -1,0 +1,26 @@
+model: thinkingmachines/Inkling-2-Mini
+env: {}
+args:
+- --trust-remote-code
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.30'
+- --max-model-len
+- '32768'
+- --max-num-seqs
+- '8'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-dtype
+- auto
+- --enable-prefix-caching
+- --enable-auto-tool-choice
+- --tool-call-parser
+- inkling
+- --reasoning-parser
+- inkling
+- --default-chat-template-kwargs
+- '{"reasoning_effort": "medium"}'
+service:
+  nodePort: 30022

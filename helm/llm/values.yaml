@@ -1,0 +1,64 @@
+global: {} # gemeinsame Werte: -f config/config.yaml
+
+replicaCount: 1
+image:
+  repository: vllm/vllm-openai
+  tag: v0.35.0
+  pullPolicy: IfNotPresent
+
+# Ein Modellprofil aus models/ wählen.
+model: ""
+servedModelName: ""
+revision: ""
+args: []
+env: {}
+
+service:
+  type: ClusterIP
+  port: 8000
+  nodePort: null
+
+# Standardpfad /<namespace>/<release>.
+ingress:
+  enabled: false
+  host: ai.mc-b.ch
+  className: traefik
+  path: ""
+  middlewareApiVersion: traefik.io/v1alpha1
+  entryPoints: websecure
+  annotations: {}
+  tls:
+    clusterIssuer: root-ca-issuer
+    secretName: "" # automatisch <release>-tls
+
+# API-Key pro Release; optional gemeinsames, vorhandenes Secret.
+api:
+  enabled: false
+  existingSecret: ""
+  key: api-key
+huggingface:
+  existingSecret: ""
+  key: HF_TOKEN
+
+lora:
+  enabled: false
+  maxLoras: 4
+  maxRank: 8
+  dtype: bfloat16
+  adapters: []
+
+nodeSelector:
+  nvidia.com/gpu.product: NVIDIA-GB10-SHARED
+securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  runAsNonRoot: true
+privileged: true
+hostIPC: true
+resources:
+  requests:
+    cpu: "4"
+    memory: 16Gi
+    nvidia.com/gpu: 1
+  limits:
+    nvidia.com/gpu: 1

@@ -1,0 +1,32 @@
+model: Qwen/Qwen4-35B-A3B-FP8
+env:
+  VLLM_USE_RUST_FRONTEND: '1'
+args:
+- --trust-remote-code
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.60'
+- --max-model-len
+- '32768'
+- --max-num-seqs
+- '4'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-memory-bytes
+- '4294967296'
+- --kv-cache-dtype
+- fp8
+- --attention-config.indexer_kv_dtype
+- fp8
+- --enable-prefix-caching
+- --engram-config
+- '{"disk_offload":true}'
+- --disable-flashinfer-autotune
+- --enable-auto-tool-choice
+- --tool-call-parser
+- qwen4
+- --reasoning-parser
+- qwen4
+- --speculative-config
+- '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'

@@ -1,0 +1,10 @@
+git
+git-lfs
+openssh-client
+curl
+tesseract-ocr
+tesseract-ocr-deu
+tesseract-ocr-eng
+poppler-utils
+libgl1
+libglib2.0-0

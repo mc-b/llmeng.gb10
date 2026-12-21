@@ -1,0 +1,26 @@
+model: openai/gpt-oss-20b
+env:
+  VLLM_USE_RUST_FRONTEND: '0'
+args:
+- --trust-remote-code
+- --tensor-parallel-size
+- '1'
+- --gpu-memory-utilization
+- '0.25'
+- --max-model-len
+- '32768'
+- --max-num-seqs
+- '4'
+- --max-num-batched-tokens
+- '4096'
+- --kv-cache-memory-bytes
+- '2147483648'
+- --kv-cache-dtype
+- auto
+- --enable-prefix-caching
+- --disable-flashinfer-autotune
+- --enable-auto-tool-choice
+- --tool-call-parser
+- openai
+service:
+  nodePort: 30012

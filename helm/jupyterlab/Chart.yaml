@@ -1,0 +1,5 @@
+apiVersion: v2
+name: jupyterlab
+description: JupyterLab für Knowledge Base Engineering
+version: 14.0.1
+type: application

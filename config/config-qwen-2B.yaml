@@ -1,0 +1,16 @@
+# Gemeinsame Einstellungen für alle Helm-Charts und Python.
+# Der Kubernetes-Namespace wird ausschliesslich mit helm -n gewählt.
+global:
+  root: /data  # Modellcache: <root>/vllm/huggingface/hub (ohne Namespace)
+  llm:
+    profile: qwen35-2b
+    url: http://qwen35-2b:8000/v1
+  qdrant:
+    url: http://qdrant:6333
+    collection: kb_chunks
+    dense: dense
+    sparse: bm25
+  embedding:
+    model: BAAI/bge-m3
+    bm25: Qdrant/bm25
+  openWebUIUrl: http://open-webui-webui:8080

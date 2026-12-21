@@ -1,0 +1,14 @@
+Open WebUI: {{ .Release.Name }}-webui (Namespace {{ .Release.Namespace }})
+{{- if eq .Values.service.type "NodePort" }}
+NodePort: kubectl -n {{ .Release.Namespace }} get svc {{ .Release.Name }}-webui
+{{- else }}
+Zugriff: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-webui 8080:8080
+{{- end }}
+Benutzer: {{ .Values.admin.email }}
+Passwort:
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-secret -o jsonpath='{.data.WEBUI_ADMIN_PASSWORD}' | base64 -d; echo
+Bootstrap-Log (24h):
+  kubectl -n {{ .Release.Namespace }} logs job/{{ .Release.Name }}-bootstrap
+{{- if .Values.prompts.enabled }}
+Prompts: automatisch aus project/prompts importiert; Workspace → Prompts, im Chat z. B. /kubernetes-grundlagen
+{{- end }}

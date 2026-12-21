@@ -1,0 +1,127 @@
+{{- $base := trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root) -}}
+{{- $root := printf "%s/%s" $base .Release.Namespace -}}
+{{- $hfHub := printf "%s/vllm/huggingface/hub" $base -}}
+{{- $project := printf "%s/project" $root -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  progressDeadlineSeconds: 7200
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+        checksum/values: {{ toJson .Values | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostIPC: {{ .Values.hostIPC }}
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      containers:
+        - name: jupyterlab
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            privileged: {{ .Values.privileged }}
+            runAsUser: 0
+            runAsGroup: 0
+          command: ["/bin/bash", "/opt/jupyter-startup/startup.sh"]
+          args: [{{ $root | quote }}]
+          ports:
+            - name: http
+              containerPort: 8888
+          envFrom:
+            - secretRef:
+                name: {{ .Release.Name }}-secret
+          env:
+            - name: NB_UID
+              value: "1000"
+            - name: NB_GID
+              value: "1000"
+            - name: HF_HOME
+              value: /home/jovyan/.cache/huggingface
+            - name: HF_HUB_CACHE
+              value: {{ $hfHub | quote }}
+            - name: SENTENCE_TRANSFORMERS_HOME
+              value: {{ $hfHub | quote }}
+            - name: FASTEMBED_CACHE_PATH
+              value: /home/jovyan/.cache/fastembed
+            - name: OPENAI_BASE_URL
+              value: {{ .Values.global.llm.url | quote }}
+            - name: QDRANT_URL
+              value: {{ .Values.global.qdrant.url | quote }}
+            - name: OPEN_WEBUI_URL
+              value: {{ .Values.global.openWebUIUrl | quote }}
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: TORCH_INDEX
+              value: {{ .Values.jupyter.torchIndex | quote }}
+            {{- if .Values.jupyter.openWebUISecret }}
+            - name: WEBUI_ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.jupyter.openWebUISecret | quote }}
+                  key: WEBUI_ADMIN_EMAIL
+                  optional: true
+            - name: WEBUI_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.jupyter.openWebUISecret | quote }}
+                  key: WEBUI_ADMIN_PASSWORD
+                  optional: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 10
+            failureThreshold: 540
+          readinessProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api
+              port: http
+            periodSeconds: 30
+          volumeMounts:
+            - name: startup
+              mountPath: /opt/jupyter-startup
+              readOnly: true
+            - name: project
+              mountPath: {{ $project | quote }}
+            - name: kb
+              mountPath: {{ printf "%s/kb" $root | quote }}
+            - name: output
+              mountPath: {{ printf "%s/kb-output" $root | quote }}
+            - name: home
+              mountPath: /home/jovyan
+            - name: hf-cache
+              mountPath: {{ $hfHub | quote }}
+      volumes:
+        - name: startup
+          configMap:
+            name: {{ .Release.Name }}-startup
+        {{- range $name, $path := dict "project" $project "kb" (printf "%s/kb" $root) "output" (printf "%s/kb-output" $root) "home" (printf "%s/jupyterlab" $root) "hf-cache" $hfHub }}
+        - name: {{ $name }}
+          hostPath:
+            path: {{ $path | quote }}
+            type: Directory
+        {{- end }}
