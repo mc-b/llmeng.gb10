@@ -4,13 +4,18 @@ repositories:
 #  mykb:
 #    url: ""  # vorhandenes Verzeichnis unter KB_ROOT, kein Git
 #  moba:
+#    url: ""  # vorhandenes Verzeichnis unter KB_ROOT/moba
+#    include:
+#      - 01_Fahrzeuge-Sammlung/Fahrzeugdetails: /home/ubuntu/X/MoBa/03_Fahrzeugdetails
+#      - 11_Medien/Bilder: /home/ubuntu/X/Pics/04_Bilder
+#    exclude:
+#      - 08_Buecher/00_Rollmaterialverzeichnis  # In Notebook 02–04 nicht berücksichtigen
+#    pdf_images:
+#      - 01_Fahrzeuge-Sammlung/Fahrzeugdetails
+#  moba_git:
 #    url: https://example.com/moba.git
 #    include:
-#      - /home/ubuntu/X/MoBa   # lokaler Link moba/MoBa
-#    exclude:
-#      - MoBa/08_Buecher/00_Rollmaterialverzeichnis   #  In Schritt 01-extract nicht berücksichtigen
-#    pdf_images:
-#      - MoBa/08_Buecher/03_Fahrzeugdetails
+#      - MoBa: /home/ubuntu/X/MoBa
 #  fotos:
 #    url: file:///home/ubuntu/Fotos  # externes Verzeichnis ohne Kopie
   aws:

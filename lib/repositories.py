@@ -49,17 +49,7 @@ def load_source_config(path, *, with_options=False):
             if 'include' in item:
                 if url.startswith('file:'):
                     raise ValueError(f'{checkout}: include bei file:// nicht zulässig (externes Verzeichnis bleibt unverändert)')
-                entries = item['include']
-                if not isinstance(entries, list):
-                    raise ValueError(f'{checkout}.include: Liste absoluter Verzeichnisse erwartet')
-                links = {}
-                for entry in entries:
-                    target = external_path(entry)
-                    alias = target.name
-                    if alias.startswith('.') or alias in {'scripts', 'prompts'} or alias in links:
-                        raise ValueError(f'{checkout}.include: ungültiger oder doppelter Linkname {alias!r}')
-                    links[alias] = target.as_posix()
-                opts['include'] = links
+                opts['include'] = include_paths(item['include'], f'{checkout}.include')
             sources[checkout] = '' if url == '-' else url
             options[checkout] = opts
             names.append(checkout)
@@ -88,13 +78,37 @@ def load_source_config(path, *, with_options=False):
 def external_path(value):
     """Absolute lokale Verzeichnisse, keine relativen Pfade oder Globs."""
     if (not isinstance(value, str) or value != value.strip() or not value.startswith('/')
-            or value.startswith('//') or '\x00' in value or '\\' in value
+            or value.startswith('//') or '\\' in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)
             or any(part == '..' for part in value.split('/'))):
         raise ValueError(f'Ungültiges externes Verzeichnis: {value!r}')
     path = Path(value)
     if path == Path('/'):
         raise ValueError('Das Root-Verzeichnis darf nicht eingebunden werden')
     return path
+
+
+def include_paths(values, label):
+    """Liste mit jeweils einem relativen Linkpfad -> absolutes Originalverzeichnis."""
+    if not isinstance(values, list):
+        raise ValueError(f'{label}: Liste mit je einer Linkpfad-Zuordnung erwartet')
+
+    links = {}
+    for entry in values:
+        if not isinstance(entry, dict) or len(entry) != 1:
+            raise ValueError(f'{label}: pro Listeneintrag genau eine Linkpfad-Zuordnung erwartet')
+        alias, value = next(iter(entry.items()))
+        target = external_path(value)
+        if (not isinstance(alias, str) or not alias or alias != alias.strip()
+                or '\\' in alias or any(ord(char) < 32 or ord(char) == 127 for char in alias)
+                or any(not part or part.startswith('.') or part == '__pycache__' for part in alias.split('/'))
+                or alias.split('/')[0] in {'scripts', 'prompts'}):
+            raise ValueError(f'{label}: ungültiger relativer Linkpfad {alias!r}')
+        if any(alias == other or alias.startswith(other + '/') or other.startswith(alias + '/')
+               for other in links):
+            raise ValueError(f'{label}: doppelter oder überlappender Linkpfad {alias!r}')
+        links[alias] = target.as_posix()
+    return links
 
 
 def external_url_path(url):
@@ -193,9 +207,26 @@ def ensure_link(path, target):
 
 def include_links(config, name, path):
     links = getattr(config, 'REPOSITORY_OPTIONS', {}).get(name, {}).get('include', {})
-    if links and path.is_symlink():
-        raise ValueError(f'Keine include-Links in externem Checkout anlegen: {path}')
+    if links:
+        # Auch ein Gruppenverzeichnis kann bereits ein Symlink sein.
+        for parent in (path, *path.parents):
+            if parent == Path(config.KB_ROOT):
+                break
+            if parent.is_symlink():
+                raise ValueError(f'Keine include-Links in externem Checkout anlegen: {parent}')
     return links
+
+
+def ensure_include_link(checkout, alias, target):
+    """Eltern innerhalb des Checkouts dürfen keine symbolischen Links sein."""
+    if checkout.is_symlink():
+        raise ValueError(f'Keine include-Links in externem Checkout anlegen: {checkout}')
+    parent = checkout
+    for part in PurePosixPath(alias).parts[:-1]:
+        parent = parent / part
+        if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+            raise ValueError(f'Kein reguläres include-Elternverzeichnis: {parent}')
+    ensure_link(checkout / alias, target)
 
 
 def git_dirty(path, links):
@@ -251,7 +282,7 @@ def sync_repositories(config, *, report=None):
                         print(f'{name}: lokale Änderungen; kein Pull')
                         # Links sind unabhängig von Git, nichts überschreiben.
                         for alias, target in links.items():
-                            ensure_link(path / alias, target)
+                            ensure_include_link(path, alias, target)
                         continue
                     step = 'Pull --ff-only'
                     subprocess.run(['git', '-C', str(path), 'pull', '--ff-only'], check=True)
@@ -260,7 +291,7 @@ def sync_repositories(config, *, report=None):
                 action += ' und Git LFS Pull erfolgreich'
             step = 'Include-Verzeichnisse einbinden'
             for alias, target in links.items():
-                ensure_link(path / alias, target)
+                ensure_include_link(path, alias, target)
             report[name] = action + (f'; {len(links)} lokale Links' if links else '')
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
             report[name] = f'{step} fehlgeschlagen ({exc})'

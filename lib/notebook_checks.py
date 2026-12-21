@@ -1,6 +1,7 @@
 """Umgebung, lokale Checkouts und lesende Kontrollen der RAG-Notebooks."""
 from collections import Counter
 import json
+from pathlib import Path
 import re
 import subprocess
 
@@ -50,6 +51,18 @@ def checkouts(config, report):
         path = config.KB_ROOT / name
         print('\nKategorie', name.split('/')[0], '· Checkout', path)
         print(report.get(name, 'Keine Synchronisation in diesem Lauf'))
+        for alias, target in getattr(config, 'REPOSITORY_OPTIONS', {}).get(name, {}).get('include', {}).items():
+            link = path / alias
+            try:
+                if link.is_symlink() and link.is_dir() and link.resolve() == Path(target).resolve():
+                    status = 'verfügbar'
+                elif link.is_symlink() or link.exists():
+                    status = 'abweichend oder nicht verfügbar'
+                else:
+                    status = 'fehlt'
+            except (OSError, RuntimeError):
+                status = 'nicht prüfbar'
+            print(f'Include · {link} -> {target} · {status}')
         url = config.REPOSITORIES[name]
         if url in ('', '-') or url.startswith('file:'):
             print('Lokale Quelle ·', 'verfügbar' if path.is_dir() else 'fehlt')

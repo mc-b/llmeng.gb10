@@ -38,14 +38,19 @@ repositories:
     url: ""  # Daten existieren bereits unter KB_ROOT/mykb
 
   moba:
+    url: ""  # Daten existieren bereits unter KB_ROOT/moba
+    include:
+      - 01_Fahrzeuge-Sammlung/Fahrzeugdetails: /home/marce/X/MoBa/03_Fahrzeugdetails
+      - 11_Medien/Bilder: /home/marce/X/Pics/04_Bilder
+    exclude:
+      - 08_Buecher/00_Rollmaterialverzeichnis
+    pdf_images:
+      - 01_Fahrzeuge-Sammlung/Fahrzeugdetails
+
+  moba_git:
     url: https://example.com/moba.git
     include:
-      - /home/marce/X/MoBa
-    exclude:
-      - Rollmaterialliste*
-    pdf_images:
-      - 03_Handbuecher
-      - MoBa/RhB*
+      - MoBa: /home/marce/X/MoBa
 
   fotos:
     url: file:///home/marce/Fotos
@@ -59,15 +64,22 @@ Checkouts unter `groups` zur Verfügung.
 * `url: file:///absoluter/pfad`: Notebook 01 erstellt unter `KB_ROOT/<Name>`
   einen symbolischen Link auf ein bestehendes externes Verzeichnis. Kein Git
   und keine Kopie.
-* `include`: Liste zusätzlicher absoluter Verzeichnisse. Notebook 01 legt Links
-  direkt im Checkout mit dem jeweiligen letzten Pfadbestandteil an, z. B.
-  `moba/MoBa`. Gleichnamige Ziele sind nicht erlaubt; bestehende Dateien,
-  Verzeichnisse und anderslautende Links werden nicht ersetzt. Korrekt
-  konfigurierte, unversionierte Links blockieren keinen Git-Pull. Die Links
-  müssen nicht eingecheckt werden. Wird ein Include entfernt oder geändert,
-  den alten Link bei Bedarf manuell prüfen und entfernen (nie die Originale).
-  Bei einer reinen `file://`-Quelle ist `include` nicht zulässig, weil das
-  externe Originalverzeichnis nicht verändert werden soll.
+* `include`: Liste mit je einer Zuordnung **relativer Linkpfad im Checkout:
+  absolutes Originalverzeichnis** pro Listeneintrag (mit `-`).
+  Die linke Seite ist relativ zum Repository (auch
+  bei Gruppen); die rechte Seite ist der physische Pfad auf dem Host.
+  Notebook 01 legt fehlende Elternverzeichnisse und die symbolischen Links an,
+  hier `KB_ROOT/moba/01_Fahrzeuge-Sammlung/Fahrzeugdetails` und
+  `KB_ROOT/moba/11_Medien/Bilder`. Der Linkpfad ist immer explizit
+  anzugeben (auch bei einem Link direkt im Checkout wie `moba_git/MoBa`).
+  Verboten sind absolute oder überlappende Linkpfade, leere oder mit Punkt
+  beginnende Pfadbestandteile, `__pycache__` sowie `scripts` und `prompts`
+  auf Checkout-Ebene. Bestehende Dateien, Verzeichnisse und anderslautende
+  Links werden nicht ersetzt. Elternverzeichnisse der Links dürfen ihrerseits
+  keine Symlinks sein. Korrekt konfigurierte, unversionierte Links blockieren
+  keinen Git-Pull. Die Links müssen nicht eingecheckt werden. Bei einer reinen
+  `file://`-Quelle ist `include` nicht zulässig, weil das externe
+  Originalverzeichnis nicht verändert werden soll.
 * `exclude`: relative Pfade oder Glob-Muster innerhalb des jeweiligen
   Checkouts, inklusive ihrer Nachkommen. Nur Notebook 02–04 berücksichtigt
   diese Ausschlüsse. Notebook 05 kann die ausgeschlossenen Dateien weiterhin
@@ -80,8 +92,10 @@ Checkouts unter `groups` zur Verfügung.
   `exclude`. Ohne Angabe oder bei leerer Liste werden keine PDF-Bilder
   verarbeitet. `pdf_images: ["**"]` wählt sämtliche nicht ausgeschlossenen
   PDFs des Checkouts. Muster sind case-sensitive und gelten auch für
-  Nachkommen passender Verzeichnisse. Beispiel: `MoBa/RhB*` erfasst die
-  entsprechenden Buchverzeichnisse im eingebundenen Ordner.
+  Nachkommen passender Verzeichnisse. Beispiel:
+  `01_Fahrzeuge-Sammlung/Fahrzeugdetails` erfasst die PDFs im entsprechend
+  eingebundenen Ordner. Es sind immer die logischen Pfade innerhalb des
+  Checkouts zu verwenden, nicht die physischen Originalpfade.
   `PDF_EXTRACT_IMAGES = False` in `config/config.py` deaktiviert die
   generische PDF-Bildextraktion zusätzlich global.
 
@@ -126,8 +140,31 @@ freigegebenen Mounts. Der Dateiendpunkt löst ausschliesslich die konfigurierten
 logischen Präfixe auf, nicht beliebige symbolische Links; Login, KB-Leserecht
 und die Prüfung des indexierten Dateipfads bleiben erforderlich. Keine
 Systemverzeichnisse, Secrets oder überlappende Container-Mounts als Quelle
-angeben. Bei neuen/geänderten externen Verzeichnissen beide Charts erneut
+angeben. Bei neuen/geänderten externen Verzeichnissen oder Linkpfaden beide Charts erneut
 aktualisieren und erst danach Notebook 01 ausführen.
+
+### Bestehende Include-Links umordnen
+
+Bei einer Änderung des logischen Linkpfades bleiben alte Links absichtlich
+erhalten. Sie müssen vor der erneuten Extraktion geprüft und gegebenenfalls
+manuell entfernt werden, sonst werden die Dateien unter mehreren logischen
+Pfaden verarbeitet. Im JupyterLab-Terminal beispielsweise:
+
+```bash
+KB="/data/$POD_NAMESPACE/kb/moba"
+ls -ld "$KB/03_Fahrzeugdetails" "$KB/04_Bilder"
+# Nur wenn diese Pfade tatsächlich die bisherigen symbolischen Links sind:
+test -L "$KB/03_Fahrzeugdetails" && unlink "$KB/03_Fahrzeugdetails"
+test -L "$KB/04_Bilder" && unlink "$KB/04_Bilder"
+```
+
+Kein Originalverzeichnis entfernen. Die neuen Linkpfade mit Notebook 01
+erstellen und kontrollieren. Danach die betroffenen Quellen erneut aufbereiten
+und indexieren (Notebook 02–04 und 06). Qdrant und Parquet enthalten logische
+Quellpfade, daher entstehen bei einer Umordnung neue Einträge. Die alten
+Pfade werden erst nach Prüfung und expliziter Bereinigung in Notebook 09
+entfernt. Solange die alten Links noch vorhanden sind, gelten deren Quellen
+nicht als verwaist.
 
 ## Virtuelle Themenbereiche (Topics)
 

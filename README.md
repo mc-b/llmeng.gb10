@@ -140,6 +140,7 @@ helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.ya
 ```
 
 * Übergib `-f config/config.yaml` bei jedem Helm-Befehl und zusätzlich `-f config/sources.yaml` bei JupyterLab und Open WebUI für die externen Read-only-Mounts.
+* Externe Verzeichnisse lassen sich mit `include` und relativen Linkpfaden in bestehende Repository-Strukturen einordnen. Beide Charts und Notebook 01 verwenden dieselbe `sources.yaml`; siehe [Konfiguration](CONFIGURATION.md#lokale-daten-fachquellen-und-pdf-bilder).
 * `global.root` ist der Basispfad. Der Namespace wird angehängt; der Projektcode liegt darunter in `project/`.
 * JupyterLab und Open WebUI nutzen standardmässig NodePorts, alle anderen Dienste ClusterIP. Modelle lassen sich bei Bedarf per `--set service.type=NodePort` freischalten.
 * Ingress und API-Keys sind in den Charts konfigurierbar.
