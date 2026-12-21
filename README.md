@@ -128,6 +128,7 @@ Alle Verzeichnisse müssen auf dem Ziel-Node liegen und für UID/GID `1000:1000`
 
 ## Installation (alles auf GB10 Rechner)
 
+
 ```bash
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m 
@@ -147,6 +148,8 @@ helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.ya
 
 ## Verteilte Installation (GB10 nur LLM, Rest z.B. auf Terra Mini PC)
 
+Die LLMs werden nach der Installation auf null Replikate skaliert, damit sie bis zur gezielten Aktivierung mit `--replicas=1` keinen GPU-Speicher belegen.
+
 ### Auf dem GB10 (z.B. DGX Spark) Rechner
 
 **Qwen3.6-35B-A3B** ist ein Mixture-of-Experts-Modell mit insgesamt 35 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind; die NVFP4-Quantisierung reduziert den Speicherbedarf. Es läuft auf **NodePort 30016** mit deaktiviertem Thinking, automatischem Tool-Calling, 131’072 Tokens Kontextlänge und bis zu 16 parallelen Anfragen.
@@ -154,6 +157,7 @@ helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.ya
 ```bash
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
 ```
 
 **Weitere Modelle**:
@@ -164,6 +168,7 @@ helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
 MODEL_PROFILE=qwen35-2b
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
 ```
 
 **gpt-oss-20b** ist ein offenes Mixture-of-Experts-Modell von OpenAI mit rund 21 Milliarden Parametern, von denen pro Token etwa 3,6 Milliarden aktiv sind. Es läuft auf **NodePort 30012** mit **Thinking aktiviert**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu vier parallelen Anfragen.
@@ -172,6 +177,7 @@ helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
 MODEL_PROFILE=gptoss20b
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
 ```
 
 **Nemotron-3-Nano-Omni-30B-A3B** ist ein multimodales Mixture-of-Experts-Modell von NVIDIA mit 30 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind. Es läuft auf **NodePort 30013** mit **aktiviertem Thinking**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu acht parallelen Anfragen.
@@ -180,6 +186,7 @@ helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
 MODEL_PROFILE=nemotron3
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
+kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
 ```
 
 Die vier Modelle eignen sich für unterschiedliche Aufgaben auf dem GB10:
