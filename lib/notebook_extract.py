@@ -28,18 +28,27 @@ def stored(config, extensions=None, category=None):
     """Bestandskontrolle nach Kernel-Neustart. Fachquellen separat auswählen."""
     from repositories import is_special
     from rag_media import image_selected, IMAGE_EXTENSIONS
-    root = config.OUTPUT_ROOT / 'rag/chunks'
-    for name in ([category] if category else config.SOURCE_DIRS):
-        for path in sorted((root / name).rglob('*.parquet')):
-            if extensions is not None or category:
-                src = config.KB_ROOT / path.relative_to(root).with_suffix('')
-                if extensions is not None and src.suffix.lower() not in extensions:
-                    continue
-                if extensions == IMAGE_EXTENSIONS and not image_selected(config, src):
-                    continue
-                if bool(category) != bool(is_special(config, src)):
-                    continue
-            yield path
+    from rag_core import iter_parquet_artifacts
+    for artifact, relative, path in iter_parquet_artifacts(config):
+        if not relative.parts or relative.parts[0] not in ([category] if category else config.SOURCE_DIRS):
+            continue
+        if artifact == 'pdf-images':
+            if not category and (extensions is None or extensions == IMAGE_EXTENSIONS):
+                yield path
+            continue
+        if artifact == 'special':
+            if category or extensions is None:
+                yield path
+            continue
+        if extensions is not None or category:
+            src = config.KB_ROOT / relative.with_suffix('')
+            if extensions is not None and src.suffix.lower() not in extensions:
+                continue
+            if extensions == IMAGE_EXTENSIONS and not image_selected(config, src):
+                continue
+            if bool(category) != bool(is_special(config, src)):
+                continue
+        yield path
 
 
 def records(config, paths):
@@ -198,7 +207,7 @@ def special(config, scripts):
         return
     for name, status in scripts.items():
         print('\n', config.KB_ROOT / name / 'scripts/extract.py', '·', status)
-        print('Fachbestand', config.OUTPUT_ROOT / 'rag/chunks' / name)
+        print('Fachbestand', config.OUTPUT_ROOT / 'rag/chunks' / name, '· Ergänzungen', config.OUTPUT_ROOT / 'rag/special' / name)
         best = None
         score = -1
         # Unter den Fachquellen zuerst Tabellen und Dokumente prüfen.
@@ -224,7 +233,7 @@ def special(config, scripts):
 
 
 def index(config, files, result, client=None):
-    from rag_core import _generation, _point_id
+    from rag_core import _generation, _point_id, artifact_relative, artifact_doc_id
     balance(config, 'Index', result)
     print('Qdrant', config.QDRANT_URL, '/', config.QDRANT_COLLECTION)
     print('Indexprotokoll', config.OUTPUT_ROOT / 'qdrant/qdrant.jsonl')
@@ -233,7 +242,10 @@ def index(config, files, result, client=None):
         path, _, row, metadata = item
         try:
             generation = _generation(config, metadata[b'source_version'].decode())
-            expected = _point_id(row['doc_id'], generation, row['chunk_id'])
+            artifact, relative = artifact_relative(config, path)
+            logical = relative.with_suffix('').as_posix()
+            doc_id = row['doc_id'] if artifact == 'chunks' else artifact_doc_id(logical, artifact)
+            expected = _point_id(doc_id, generation, row['chunk_id'])
         except (ValueError, KeyError, TypeError) as exc:
             print('Ungültige Indexdaten', path, exc)
             continue
@@ -255,8 +267,9 @@ def index(config, files, result, client=None):
         payload = point.payload or {}
         print('Gelesene Punkt-ID', point.id, '· Pfad', payload.get('path'))
         checks = {'Punkt-ID': str(point.id) == expected,
-                  'Parquet-Pfad': path.relative_to(config.OUTPUT_ROOT / 'rag/chunks').with_suffix('').as_posix() == row['path']}
-        checks.update({k: payload.get(k) == row[k] for k in ('path', 'doc_id', 'chunk_id', 'chunk')})
+                  'Parquet-Pfad': logical == row['path']}
+        checks.update({k: payload.get(k) == row[k] for k in ('path', 'chunk_id', 'chunk')})
+        checks['doc_id'] = payload.get('doc_id') == doc_id
         print(' · '.join(f'{k} {"OK" if ok else "ABWEICHUNG"}' for k, ok in checks.items()))
         print('Qdrant-Text', str(payload.get('chunk') or '')[:500])
         if not checks['chunk']:

@@ -1,4 +1,14 @@
 {{- $root := printf "%s/%s" (trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root)) .Release.Namespace -}}
+{{- $external := include "kb.externalSources" . | fromJson -}}
+{{- $targets := values $external | uniq | sortAlpha -}}
+{{- $mounts := dict -}}
+{{- range $i, $target := $targets -}}
+  {{- $_ := set $mounts $target (printf "/opt/kb-external/%d" $i) -}}
+{{- end -}}
+{{- $aliases := dict -}}
+{{- range $name, $target := $external -}}
+  {{- $_ := set $aliases $name (get $mounts $target) -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,6 +51,8 @@ spec:
             - secretRef:
                 name: {{ .Release.Name }}-secret
           env:
+            - name: KB_EXTERNAL_SOURCES
+              value: {{ toJson $aliases | quote }}
             - name: OPENAI_API_KEYS
               valueFrom:
                 secretKeyRef:
@@ -93,6 +105,11 @@ spec:
             - name: kb-images
               mountPath: /opt/kb-files/kb-output/images
               readOnly: true
+            {{- range $i, $target := $targets }}
+            - name: external-{{ $i }}
+              mountPath: {{ get $mounts $target | quote }}
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.webui.resources | nindent 12 }}
           startupProbe:
@@ -139,3 +156,9 @@ spec:
           hostPath:
             path: {{ printf "%s/kb-output/images" $root | quote }}
             type: Directory
+        {{- range $i, $target := $targets }}
+        - name: external-{{ $i }}
+          hostPath:
+            path: {{ $target | quote }}
+            type: Directory
+        {{- end }}

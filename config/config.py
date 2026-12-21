@@ -22,7 +22,7 @@ OUTPUT_ROOT = DATA_ROOT / 'kb-output'
 if str(PROJECT_ROOT / 'lib') not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / 'lib'))
 from repositories import load_source_config
-REPOSITORIES, SOURCE_GROUPS, WEBSITES = load_source_config(PROJECT_ROOT / 'config/sources.yaml')
+REPOSITORIES, SOURCE_GROUPS, WEBSITES, REPOSITORY_OPTIONS = load_source_config(PROJECT_ROOT / 'config/sources.yaml', with_options=True)
 # Git-Gruppen bilden je eine Kategorie. Jede Webseite hat ein eigenes Verzeichnis.
 SOURCE_DIRS = tuple(dict.fromkeys(path.split('/')[0] for path in REPOSITORIES)) + tuple(WEBSITES)
 QDRANT_URL = _shared['qdrant']['url']
@@ -77,7 +77,7 @@ PDF_DOCLING_TABLE_MODE = 'fast'
 PDF_OCR_LANGUAGES = ('deu', 'eng')
 PDF_OCR_DPI = 300
 PDF_GRID_DETECTION = True
-PDF_EXTRACT_IMAGES = True
+PDF_EXTRACT_IMAGES = True  # zusätzliches Opt-in je Repository: sources.yaml/pdf_images
 PDF_IMAGE_MAX_SIZE = 4000
 PDF_BATCH_SIZE = 8
 PDF_BATCH_TIMEOUT = 180

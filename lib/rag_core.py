@@ -39,14 +39,19 @@ def load_config(namespace=None):
     for key in ('PROJECT_ROOT', 'CHAT_TEMPLATE_KWARGS', 'OPEN_WEBUI_URL', 'OPEN_WEBUI_API_KEY'):
         setattr(config, key, namespace[key])
     # Zusätzliche Instanz- und Repository-Einstellungen für die Notebooks.
-    for key in ('SOURCE_GROUPS', 'REPOSITORIES', 'LLM_PROFILE'):
+    for key in ('SOURCE_GROUPS', 'REPOSITORIES', 'REPOSITORY_OPTIONS', 'LLM_PROFILE',
+                'PDF_EXTRACT_IMAGES', 'PDF_IMAGE_MAX_SIZE', 'PDF_MIN_IMAGE_AREA'):
         if key in namespace:
             setattr(config, key, namespace[key])
     config.WEBSITES = namespace.get('WEBSITES', {})
     sources = Path(config.PROJECT_ROOT) / 'config/sources.yaml'
-    if 'WEBSITES' not in namespace and sources.is_file():
+    if ('WEBSITES' not in namespace or 'REPOSITORY_OPTIONS' not in namespace) and sources.is_file():
         from repositories import load_source_config
-        config.WEBSITES = load_source_config(sources)[2]
+        _, _, websites, options = load_source_config(sources, with_options=True)
+        if 'WEBSITES' not in namespace:
+            config.WEBSITES = websites
+        if 'REPOSITORY_OPTIONS' not in namespace:
+            config.REPOSITORY_OPTIONS = options
     if config.WEBSITES:
         config.SOURCE_DIRS = tuple(dict.fromkeys((*config.SOURCE_DIRS, *config.WEBSITES)))
     config.KB_SETTINGS = {name: repository_config(config, name) for name in config.SOURCE_DIRS}
@@ -210,9 +215,47 @@ def extract_text(path, converter=None):
     return converter.convert(str(path)).document.export_to_markdown()
 
 
-def parquet_path(config, source):
-    relative = source.relative_to(Path(config.KB_ROOT))
-    return Path(config.OUTPUT_ROOT) / 'rag' / 'chunks' / relative.parent / (relative.name + '.parquet')
+ARTIFACTS = ('chunks', 'pdf-images', 'special')
+
+
+def artifact_root(config, artifact='chunks'):
+    if artifact not in ARTIFACTS:
+        raise ValueError(f'Unbekannter Parquet-Typ: {artifact}')
+    return Path(config.OUTPUT_ROOT) / 'rag' / artifact
+
+
+def artifact_doc_id(relative, artifact='chunks'):
+    """Eine eigene Generation je Aufbereitung; Originalpfad bleibt unverändert."""
+    identifier = relative if artifact == 'chunks' else f'llmeng:{artifact}:{relative}'
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, identifier))
+
+
+def parquet_path(config, source, *, artifact=None):
+    relative = Path(source).relative_to(Path(config.KB_ROOT))
+    if artifact is None:
+        artifact = 'chunks'
+        if os.getenv('LLMENG_SPECIAL_EXTRACT') == '1':
+            from repositories import repository_options, is_special
+            opts, _ = repository_options(config, source)
+            if 'exclude' in opts and not is_special(config, source):
+                # Fachskripte dürfen Standarddokumente zusätzlich anreichern.
+                artifact = 'special'
+    return artifact_root(config, artifact) / relative.parent / (relative.name + '.parquet')
+
+
+def iter_parquet_artifacts(config):
+    for artifact in ARTIFACTS:
+        root = artifact_root(config, artifact)
+        for source in sorted(root.rglob('*.parquet')):
+            yield artifact, source.relative_to(root), source
+
+
+def artifact_relative(config, path):
+    for artifact in ARTIFACTS:
+        root = artifact_root(config, artifact)
+        if path.is_relative_to(root):
+            return artifact, path.relative_to(root)
+    raise ValueError(f'Kein Parquet-Quellpfad: {path}')
 
 
 def _prep_signature(config):
@@ -398,19 +441,17 @@ def index_documents(config, *, outputs=None):
         print('Qdrant initialisation failed:', exc)
         return result
 
-    folder = Path(config.OUTPUT_ROOT) / 'rag' / 'chunks'
-    state_root = Path(config.OUTPUT_ROOT) / 'qdrant' / 'state'
-    if not folder.is_dir():
-        print('No Parquet directory:', folder)
+    if not any(artifact_root(config, kind).is_dir() for kind in ARTIFACTS):
+        print('No Parquet directory:', artifact_root(config))
         return result
     from web_sources import selected_for_index
-    for source in sorted(folder.rglob('*.parquet')):
-        relative = source.relative_to(folder)
+    for artifact, relative, source in iter_parquet_artifacts(config):
         if not relative.parts or relative.parts[0] not in config.SOURCE_DIRS:
             continue
         if not selected_for_index(config, relative):
             continue
         result['scanned'] += 1
+        state_root = Path(config.OUTPUT_ROOT) / 'qdrant' / ('state' if artifact == 'chunks' else 'state-' + artifact)
         marker = state_root / relative.parent / (relative.name + '.json')
         try:
             parquet = pq.ParquetFile(source)
@@ -424,7 +465,7 @@ def index_documents(config, *, outputs=None):
             fingerprint = hashlib.sha256((config.QDRANT_URL + ':' +
                                           config.QDRANT_COLLECTION + ':' + generation).encode()).hexdigest()
             rel_doc = relative.as_posix()[:-len('.parquet')]
-            doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, rel_doc))
+            doc_id = artifact_doc_id(rel_doc, artifact)
 
             if marker.is_file():
                 saved = json.loads(marker.read_text(encoding='utf-8'))
@@ -466,6 +507,11 @@ def index_documents(config, *, outputs=None):
 
             for batch in parquet.iter_batches(batch_size=config.UPSERT_BATCH_SIZE):
                 records = batch.to_pylist()
+                # Externe Fachskripte können noch die alte doc_id schreiben.
+                # Für zusätzliche Artefakte gelten stets getrennte IDs.
+                if artifact != 'chunks':
+                    for item in records:
+                        item['doc_id'] = doc_id
                 vectors = backend.embed([record['embedding_text'] for record in records])
                 points = [backend.models.PointStruct(
                     id=_point_id(item['doc_id'], generation, item['chunk_id']),

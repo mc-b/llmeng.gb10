@@ -30,6 +30,105 @@ groups:
 * Aufbau und Parameter der Prompt-Dateien: [prompts/README.md](prompts/README.md).
 
 
+## Lokale Daten, Fachquellen und PDF-Bilder
+
+```yaml
+repositories:
+  mykb:
+    url: ""  # Daten existieren bereits unter KB_ROOT/mykb
+
+  moba:
+    url: https://example.com/moba.git
+    include:
+      - /home/marce/X/MoBa
+    exclude:
+      - Rollmaterialliste*
+    pdf_images:
+      - 03_Handbuecher
+      - MoBa/RhB*
+
+  fotos:
+    url: file:///home/marce/Fotos
+```
+
+Die Beispiele sind Platzhalter. Die Optionen stehen auch bei einzelnen
+Checkouts unter `groups` zur Verfügung.
+
+* `url: ""` (auch `url: "-"`): vorhandenes Verzeichnis unter `KB_ROOT`
+  verwenden. Keine Git-Operationen und kein Anlegen fehlender Originaldaten.
+* `url: file:///absoluter/pfad`: Notebook 01 erstellt unter `KB_ROOT/<Name>`
+  einen symbolischen Link auf ein bestehendes externes Verzeichnis. Kein Git
+  und keine Kopie.
+* `include`: Liste zusätzlicher absoluter Verzeichnisse. Notebook 01 legt Links
+  direkt im Checkout mit dem jeweiligen letzten Pfadbestandteil an, z. B.
+  `moba/MoBa`. Gleichnamige Ziele sind nicht erlaubt; bestehende Dateien,
+  Verzeichnisse und anderslautende Links werden nicht ersetzt. Korrekt
+  konfigurierte, unversionierte Links blockieren keinen Git-Pull. Die Links
+  müssen nicht eingecheckt werden. Wird ein Include entfernt oder geändert,
+  den alten Link bei Bedarf manuell prüfen und entfernen (nie die Originale).
+  Bei einer reinen `file://`-Quelle ist `include` nicht zulässig, weil das
+  externe Originalverzeichnis nicht verändert werden soll.
+* `exclude`: relative Pfade oder Glob-Muster innerhalb des jeweiligen
+  Checkouts, inklusive ihrer Nachkommen. Nur Notebook 02–04 berücksichtigt
+  diese Ausschlüsse. Notebook 05 kann die ausgeschlossenen Dateien weiterhin
+  verarbeiten. Notebook 06, RAG und Cleanup filtern nicht nach `exclude`.
+  Wenn `exclude` explizit angegeben ist (auch `[]`), ersetzt die Liste für
+  diesen Checkout die bisherige Standard-/Fach-Zuordnung durch
+  `owns_source` bzw. `SPECIAL_GLOBS`. Ohne explizite Liste bleibt die
+  bisherige Logik erhalten.
+* `pdf_images`: Opt-in-Liste relativer Pfade und Glob-Muster wie bei
+  `exclude`. Ohne Angabe oder bei leerer Liste werden keine PDF-Bilder
+  verarbeitet. `pdf_images: ["**"]` wählt sämtliche nicht ausgeschlossenen
+  PDFs des Checkouts. Muster sind case-sensitive und gelten auch für
+  Nachkommen passender Verzeichnisse. Beispiel: `MoBa/RhB*` erfasst die
+  entsprechenden Buchverzeichnisse im eingebundenen Ordner.
+  `PDF_EXTRACT_IMAGES = False` in `config/config.py` deaktiviert die
+  generische PDF-Bildextraktion zusätzlich global.
+
+Notebook 04 extrahiert eingebettete Rasterbilder aus ausgewählten PDFs mit
+PyMuPDF (inkl. Inline-Bilder), filtert nach `PDF_MIN_IMAGE_AREA`, erzeugt
+JPEG-Dateien unter `kb-output/images/pdf` und Thumbnails und verwendet dieselbe
+Vision-Pipeline wie bei einzelnen Bilddateien. `PDF_IMAGE_MAX_SIZE` begrenzt
+die gespeicherte Bildgrösse. Der Treffer verweist auf Original-PDF samt
+1-basierter Seitennummer. Keine Bildextraktion aus PowerPoint, Word oder Excel,
+keine Rasterisierung rein vektorbasierter Zeichnungen. Bei ganzseitigen Scans
+ist das eingebettete Bild die ganze Seite, nicht automatisch jedes Foto darin.
+
+Der Text bleibt in `rag/chunks`, PDF-Bilddaten liegen unabhängig unter
+`rag/pdf-images`. Unter Notebook 05 ausgeführte Fachskripte, die das gemeinsame
+`parquet_path()` bzw. `rag_media.write_records()` verwenden, schreiben für
+nicht ausgeschlossene Dateien eines Checkouts mit explizitem `exclude` in
+`rag/special`. So können die Bücher sowohl Standardtext als auch zusätzliche
+Fachtabellen enthalten. Die Fachskripte müssen die gewünschten Bücher selbst
+auswählen und dürfen die Standard-Parquet-Dateien nicht direkt überschreiben.
+Notebook 06 indexiert alle drei Ablagen mit getrennten Dokument-IDs und
+Indexmarkern, aber demselben Originalpfad. Vorhandene Daten bleiben auch bei
+geänderten Extraktionsfiltern erhalten; diese Filter löschen keine
+Parquet-Dateien oder Punkte. Notebook 09 berücksichtigt alle Ablagen bei der
+Bereinigung tatsächlich fehlender Originale.
+
+### Externe Verzeichnisse in Kubernetes
+
+Die externen Verzeichnisse müssen auf dem Kubernetes-Node existieren und für
+die Container lesbar sein. Beim Installieren/Aktualisieren der beiden Charts
+zusätzlich `-f config/sources.yaml` übergeben:
+
+```bash
+helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" \
+  -f config/config.yaml -f config/sources.yaml --wait --timeout 120m
+helm upgrade --install open-webui ./helm/open-webui -n "$NS" \
+  -f config/config.yaml -f config/sources.yaml --wait --timeout 30m
+```
+
+Die Charts mounten nur die explizit konfigurierten externen Verzeichnisse
+read-only: in JupyterLab am Originalpfad, in Open WebUI an separaten
+freigegebenen Mounts. Der Dateiendpunkt löst ausschliesslich die konfigurierten
+logischen Präfixe auf, nicht beliebige symbolische Links; Login, KB-Leserecht
+und die Prüfung des indexierten Dateipfads bleiben erforderlich. Keine
+Systemverzeichnisse, Secrets oder überlappende Container-Mounts als Quelle
+angeben. Bei neuen/geänderten externen Verzeichnissen beide Charts erneut
+aktualisieren und erst danach Notebook 01 ausführen.
+
 ## Virtuelle Themenbereiche (Topics)
 
 `config/topics.yaml` verbindet Dokumente unterschiedlicher Quellen ohne

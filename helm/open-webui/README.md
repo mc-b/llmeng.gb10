@@ -1,6 +1,6 @@
 # open-webui
 
-Installation und Konfiguration siehe [README.md](../../README.md). Die Einstellungen stehen in `values.yaml`; `helm show values ./helm/open-webui` zeigt alle Standardwerte. Für jede Installation und jedes Upgrade `-f config/config.yaml` übergeben (vom Projekt-Checkout aus). Die HostPath-Verzeichnisse ergeben sich aus den gemeinsamen Basispfaden und dem Release-Namespace.
+Installation und Konfiguration siehe [README.md](../../README.md). Die Einstellungen stehen in `values.yaml`; `helm show values ./helm/open-webui` zeigt alle Standardwerte. Für jede Installation und jedes Upgrade `-f config/config.yaml -f config/sources.yaml` übergeben (vom Projekt-Checkout aus). Die HostPath-Verzeichnisse ergeben sich aus den gemeinsamen Basispfaden und dem Release-Namespace.
 
 ## Bootstrap-Job
 
@@ -15,7 +15,7 @@ Erneut ausführen und Logs prüfen:
 ```bash
 NS=llmeng
 helm upgrade --install open-webui ./helm/open-webui -n "$NS" \
-    -f config/config.yaml --wait --timeout 45m
+    -f config/config.yaml -f config/sources.yaml --wait --timeout 45m
 kubectl -n "$NS" logs -l job-name=open-webui-bootstrap --all-containers --prefix --tail=-1
 ```
 

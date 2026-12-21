@@ -11,10 +11,10 @@ import re
 from urllib.request import Request, urlopen
 import uuid
 
-from rag_core import iter_source_files, log_event, parquet_path, print_progress, _parquet_schema
+from rag_core import iter_source_files, log_event, parquet_path, print_progress, _parquet_schema, artifact_doc_id, artifact_relative
 from rag_encoding import decode_source
 from paths import logical_path, resolve_path
-from repositories import is_special
+from repositories import is_special, pdf_images_selected
 
 MEDIA_DEFAULTS = dict(IMAGE_SOURCE_DIRS=(),
     IMAGE_EXCLUDE_NAMES=('folder.jpg','thumbs.db'), IMAGE_ALIASES={},
@@ -79,10 +79,14 @@ class Records:
             row['embedding_text'] = self.path + '\nBaureihen: ' + '; '.join(row['vehicle_classes']) + '\n' + text
         self.rows.append(row)
 
-def write_records(config, source, records, version, record_schema=None):
+def write_records(config, source, records, version, record_schema=None, *, artifact=None):
     import pyarrow as pa
     import pyarrow.parquet as pq
-    target=parquet_path(config,source)
+    target=parquet_path(config,source,artifact=artifact)
+    actual_artifact, rel = artifact_relative(config, target)
+    if actual_artifact != 'chunks':
+        doc_id = artifact_doc_id(rel.as_posix().removesuffix('.parquet'), actual_artifact)
+        records = [{**row, 'doc_id': doc_id} for row in records]
     target.parent.mkdir(parents=True,exist_ok=True)
     # A completed retry can change records without changing the input hash.
     result_hash=hashlib.sha256(json.dumps(records,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -96,9 +100,9 @@ def write_records(config, source, records, version, record_schema=None):
         pq.write_table(table,tmp,compression='zstd'); os.replace(tmp,target)
     finally: tmp.unlink(missing_ok=True)
 
-def unchanged(config,source,version):
+def unchanged(config,source,version, *, artifact=None):
     import pyarrow.parquet as pq
-    target=parquet_path(config,source)
+    target=parquet_path(config,source,artifact=artifact)
     if not target.is_file(): return False
     try:
         if (pq.read_metadata(target).metadata or {}).get(b'media_input_version')!=version.encode(): return False
@@ -221,6 +225,64 @@ def process_image(config,source,caption,version,file_hash):
             metadata_source='path'+('+caption' if original else '')+('+exif' if exif_date else '')+('+vision' if data else ''),vision_model=config.VISION_MODEL if data else None)
     return records.rows
 
+def process_pdf_images(config, source, file_hash):
+    """Eingebettete Rasterbilder (inkl. Inline-Bilder), keine Office-Dateien.
+
+    Die PDF-Seite bleibt der Quellenbeleg; das JPEG ist ein erzeugtes Artefakt.
+    """
+    import pymupdf
+    from PIL import Image
+    records = Records(config, source)
+    directory, aliases = image_context(config, source)
+    minimum_area = float(getattr(config, 'PDF_MIN_IMAGE_AREA', 0.008))
+    max_size = int(getattr(config, 'PDF_IMAGE_MAX_SIZE', 4000))
+    with pymupdf.open(source) as pdf:
+        for page in pdf:
+            number = page.number + 1
+            area = page.rect.get_area()
+            if area <= 0:
+                continue
+            blocks = page.get_text('dict', flags=pymupdf.TEXT_PRESERVE_IMAGES)['blocks']
+            for index, block in enumerate(blocks):
+                if block.get('type') != 1 or not block.get('image'):
+                    continue
+                bbox = pymupdf.Rect(block['bbox'])
+                if bbox.get_area() / area < minimum_area:
+                    continue
+                try:
+                    with Image.open(io.BytesIO(block['image'])) as opened:
+                        opened.load()
+                        image = opened.convert('RGBA')
+                    if block.get('mask'):
+                        with Image.open(io.BytesIO(block['mask'])) as mask:
+                            if mask.size == image.size:
+                                image.putalpha(mask.convert('L'))
+                    background = Image.new('RGB', image.size, 'white')
+                    background.paste(image, mask=image.getchannel('A'))
+                    image = background
+                except (OSError, ValueError) as exc:
+                    # Unlesbare Bilder nicht als vollständige Extraktion markieren.
+                    raise ValueError(f'PDF-Bild Seite {number}, Block {index}: {exc}') from exc
+                # Hash über Pixel und Abmessungen (inkl. Alpha-Komposition).
+                image_hash = hashlib.sha256(f'{image.width}x{image.height}:'.encode() + image.tobytes()).hexdigest()
+                image_path = output_image(config, image, image_hash, 'pdf', max_size)
+                thumbnail = output_image(config, image, image_hash, 'thumbnails', config.IMAGE_THUMBNAIL_SIZE)
+                context = '\n'.join(filter(None, [directory, source.stem, f'PDF-Seite {number}, Bild {index+1}', aliases]))
+                data, status = vision(config, image, context)
+                fields = vision_fields(data)
+                fields.setdefault('image_type', 'unknown')
+                desc = '\n'.join(filter(None, [context, fields.get('description'), fields.get('ocr_text'),
+                                                ', '.join(fields.get('objects', []))]))
+                records.add(desc, 'image', **fields, origin='pdf_image', source_type='pdf',
+                            source_page=number, bbox=list(bbox), image_path=image_path,
+                            thumbnail_path=thumbnail, sha256=image_hash, source_sha256=file_hash,
+                            image_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'{records.path}:{number}:{index}:{image_hash}')),
+                            directory_context=directory, width=image.width, height=image.height,
+                            analysis_status=status, metadata_source='pdf'+('+vision' if data else ''),
+                            vision_model=config.VISION_MODEL if data else None)
+    return records.rows
+
+
 def prepare_media(config, kind, *, outputs=None):
     if kind!='image': raise ValueError(f"Unknown media kind: {kind}")
     # Generated files must be served via the same configured Jupyter /files root.
@@ -229,10 +291,41 @@ def prepare_media(config, kind, *, outputs=None):
     def error(path,exc):
         result['errors']+=1; print(f'ERROR {path}: {exc}',flush=True); log_event(config,'rag','MEDIA_ERROR',path,exc)
     caption_cache={}
-    for source in iter_source_files(config,error,extensions=IMAGE_EXTENSIONS):
-        if not image_selected(config,source) or is_special(config, source): continue
+    pdf_enabled = bool(getattr(config, 'PDF_EXTRACT_IMAGES', True))
+    extensions = IMAGE_EXTENSIONS | ({'.pdf'} if pdf_enabled else set())
+    for source in iter_source_files(config,error,extensions=extensions):
+        is_pdf = source.suffix.lower() == '.pdf'
+        if is_pdf:
+            if not pdf_images_selected(config, source):
+                continue
+        elif not image_selected(config,source) or is_special(config, source):
+            continue
         result['scanned']+=1
         try:
+            if is_pdf:
+                artifact = 'pdf-images'
+                h = digest(source)
+                version = signature(config, 'pdf-images-v1', relative(config,source), h,
+                                    getattr(config, 'PDF_MIN_IMAGE_AREA', 0.008),
+                                    getattr(config, 'PDF_IMAGE_MAX_SIZE', 4000))
+                target = parquet_path(config, source, artifact=artifact)
+                if unchanged(config, source, version, artifact=artifact):
+                    if outputs is not None:
+                        outputs.append(target)
+                    result['skipped'] += 1
+                    continue
+                rows = process_pdf_images(config, source, h)
+                failures = sum(r.get('analysis_status') == 'vision_error' for r in rows)
+                result['vision_errors'] += failures
+                if failures:
+                    log_event(config, 'rag', 'MEDIA_VISION_ERROR', source, f'{failures} requests; partial output')
+                write_records(config, source, rows, version, artifact=artifact)
+                result['prepared'] += 1
+                result['chunks'] += len(rows)
+                if outputs is not None:
+                    outputs.append(target)
+                log_event(config, 'rag', 'MEDIA_PREPARED', source, f'pdf_images; vision_errors={failures}', chunks=len(rows))
+                continue
             cap=None
             if kind=='image':
                 if source.parent not in caption_cache:

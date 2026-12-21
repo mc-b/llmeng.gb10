@@ -1,5 +1,18 @@
 # Repositories
 repositories:
+# Beispiele (bei Bedarf aktivieren und lokale Pfade anpassen):
+#  mykb:
+#    url: ""  # vorhandenes Verzeichnis unter KB_ROOT, kein Git
+#  moba:
+#    url: https://example.com/moba.git
+#    include:
+#      - /home/ubuntu/X/MoBa   # lokaler Link moba/MoBa
+#    exclude:
+#      - MoBa/08_Buecher/00_Rollmaterialverzeichnis   #  In Schritt 01-extract nicht berücksichtigen
+#    pdf_images:
+#      - MoBa/08_Buecher/03_Fahrzeugdetails
+#  fotos:
+#    url: file:///home/ubuntu/Fotos  # externes Verzeichnis ohne Kopie
   aws:
     url: https://gitlab.com/ch-tbz-wb/Stud/aws-base.git
 

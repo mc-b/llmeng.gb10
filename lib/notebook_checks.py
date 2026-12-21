@@ -50,6 +50,10 @@ def checkouts(config, report):
         path = config.KB_ROOT / name
         print('\nKategorie', name.split('/')[0], '· Checkout', path)
         print(report.get(name, 'Keine Synchronisation in diesem Lauf'))
+        url = config.REPOSITORIES[name]
+        if url in ('', '-') or url.startswith('file:'):
+            print('Lokale Quelle ·', 'verfügbar' if path.is_dir() else 'fehlt')
+            continue
         if not (path / '.git').exists():
             print('Git-Checkout fehlt. Commit und LFS unbekannt.')
             continue

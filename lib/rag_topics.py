@@ -106,9 +106,9 @@ def prepare_topics(config):
     from web_sources import selected_for_index
     topics = load_topics(config)
     counts = {topic: dict.fromkeys(sources, 0) for topic, sources in topics.items()}
-    root = Path(config.OUTPUT_ROOT) / 'rag/chunks'
-    for file in sorted(root.rglob('*.parquet')) if topics else ():
-        relative = file.relative_to(root)
+    from rag_core import iter_parquet_artifacts
+    candidates = {relative for _, relative, _ in iter_parquet_artifacts(config)} if topics else ()
+    for relative in sorted(candidates):
         if relative.parts[0] not in config.SOURCE_DIRS or not selected_for_index(config, relative):
             continue
         path = relative.as_posix().removesuffix('.parquet')
