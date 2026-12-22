@@ -65,7 +65,7 @@ spec:
             - name: ENABLE_OPENAI_API
               value: "True"
             - name: ENABLE_OLLAMA_API
-              value: "False"
+              value: "True"
             - name: ENABLE_PERSISTENT_CONFIG
               value: "True"
             - name: RESET_CONFIG_ON_START
