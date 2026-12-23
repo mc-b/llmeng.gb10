@@ -36,6 +36,10 @@ def load_config(namespace=None):
     from repositories import repository_config
     config = SimpleNamespace(**{key: namespace[key] for key in CONFIG_KEYS},
                              **{key: namespace.get(key, default) for key, default in MEDIA_DEFAULTS.items()})
+    for key, value in namespace.items():
+        if key.isupper() and not key.startswith('_'):
+            setattr(config, key, value)
+    
     for key in ('PROJECT_ROOT', 'CHAT_TEMPLATE_KWARGS', 'OPEN_WEBUI_URL', 'OPEN_WEBUI_API_KEY'):
         setattr(config, key, namespace[key])
     # Zusätzliche Instanz- und Repository-Einstellungen für die Notebooks.
