@@ -392,12 +392,19 @@ def report(run):
             display(pd.DataFrame(table).set_index('Nr.'))
 
 
+def model_names(exports):
+    return [f"lora-{x['epoch']:02d}-autoshop" for x in exports]
+
+
 def deployment(run,exports):
     PROJECT_ROOT=run.project
     settings=run.settings
     import shlex
     profile=run.opts.profile
     command = shlex.split(helm_command(profile,exports,run.opts.rank))
+    for i, name in enumerate(model_names(exports)):
+        key = f'lora.adapters[{i}].name='
+        command[command.index(key + exports[i]['adapter'])] = key + name
     # Cluster-Namespace aus dem Projektpfad, wie im KB-Deployment.
     namespace = PROJECT_ROOT.parent.name
     command[command.index('-n')+1]=namespace
@@ -417,13 +424,11 @@ def deployment(run,exports):
     print(shlex.join(command))
     print('Open WebUI im selben Namespace', settings['LORA_API_URL'])
     print('Über Namespace-Grenzen im Cluster', f'http://{profile}-lora.{namespace}.svc.cluster.local:8000/v1')
-    print('Modelle')
-    for info in exports:
-        print(info['adapter'])
+    print('Modelle',run.opts.served,*model_names(exports),sep='\n')
 
 def check_api(run,exports):
     from lora_evaluation import api_models
-    names=[x['adapter'] for x in exports]
+    names=model_names(exports)
     api_models(run.settings,run.opts.served,names)
     print('Bei vLLM registriert',*names,sep='\n')
     for (nr,a,b,c),item in zip(QUESTIONS,checked_data(run)[0]):
