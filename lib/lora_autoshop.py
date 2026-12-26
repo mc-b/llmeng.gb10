@@ -431,9 +431,13 @@ def check_api(run,exports):
     names=model_names(exports)
     api_models(run.settings,run.opts.served,names)
     print('Bei vLLM registriert',*names,sep='\n')
-    for (nr,a,b,c),item in zip(QUESTIONS,checked_data(run)[0]):
-        answer=item['reference_answer']
-        print(f'\n{nr} · {answer}\n{a}\n{b}\n{c}')
+    commands = {1: 'invoicing-shipment', 2: 'sales', 3: 'get-orders',
+                7: 'get-customer-name', 8: 'url-prefix'}
+    for (nr, *questions), item in zip(QUESTIONS, checked_data(run)[0]):
+        prefix = f'/lora-autoshop-{commands[nr]}'
+        print(f"\n{nr} · {item['reference_answer']}  {prefix}-01 / 02 / 03")
+        for index, question in enumerate(questions, 1):
+            print(f'{index:02d} {question}')
 
 
 def score_answers(answers, groups):
