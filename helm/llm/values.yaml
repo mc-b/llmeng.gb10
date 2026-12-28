@@ -3,7 +3,7 @@ global: {} # gemeinsame Werte: -f config/config.yaml
 replicaCount: 1
 image:
   repository: vllm/vllm-openai
-  tag: v0.35.0
+  tag: v0.36.0
   pullPolicy: IfNotPresent
 
 # Ein Modellprofil aus models/ wählen.

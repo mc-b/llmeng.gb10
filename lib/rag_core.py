@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import time
 from types import SimpleNamespace
 import uuid
 
@@ -26,7 +27,7 @@ TEXT_EXTENSIONS = {
 }
 DOCLING_EXTENSIONS = {'.pdf', '.docx', '.pptx', '.xlsx'}
 SUPPORTED_EXTENSIONS = TEXT_EXTENSIONS | DOCLING_EXTENSIONS | {'.htm', '.html', '.ipynb'}
-PREPARATION_VERSION = 'simple-rag-2'
+PREPARATION_VERSION = 'simple-rag-3'
 
 
 def load_config(namespace=None):
@@ -36,17 +37,26 @@ def load_config(namespace=None):
     from repositories import repository_config
     config = SimpleNamespace(**{key: namespace[key] for key in CONFIG_KEYS},
                              **{key: namespace.get(key, default) for key, default in MEDIA_DEFAULTS.items()})
+    for key, value in namespace.items():
+        if key.isupper() and not key.startswith('_'):
+            setattr(config, key, value)
+    
     for key in ('PROJECT_ROOT', 'CHAT_TEMPLATE_KWARGS', 'OPEN_WEBUI_URL', 'OPEN_WEBUI_API_KEY'):
         setattr(config, key, namespace[key])
     # Zusätzliche Instanz- und Repository-Einstellungen für die Notebooks.
-    for key in ('SOURCE_GROUPS', 'REPOSITORIES', 'LLM_PROFILE'):
+    for key in ('SOURCE_GROUPS', 'REPOSITORIES', 'REPOSITORY_OPTIONS', 'LLM_PROFILE',
+                'PDF_EXTRACT_IMAGES', 'PDF_IMAGE_MAX_SIZE', 'PDF_MIN_IMAGE_AREA'):
         if key in namespace:
             setattr(config, key, namespace[key])
     config.WEBSITES = namespace.get('WEBSITES', {})
     sources = Path(config.PROJECT_ROOT) / 'config/sources.yaml'
-    if 'WEBSITES' not in namespace and sources.is_file():
+    if ('WEBSITES' not in namespace or 'REPOSITORY_OPTIONS' not in namespace) and sources.is_file():
         from repositories import load_source_config
-        config.WEBSITES = load_source_config(sources)[2]
+        _, _, websites, options = load_source_config(sources, with_options=True)
+        if 'WEBSITES' not in namespace:
+            config.WEBSITES = websites
+        if 'REPOSITORY_OPTIONS' not in namespace:
+            config.REPOSITORY_OPTIONS = options
     if config.WEBSITES:
         config.SOURCE_DIRS = tuple(dict.fromkeys((*config.SOURCE_DIRS, *config.WEBSITES)))
     config.KB_SETTINGS = {name: repository_config(config, name) for name in config.SOURCE_DIRS}
@@ -74,10 +84,11 @@ def log_event(config, stage, status, path='', detail='', chunks=None):
         stream.write(json.dumps(item, ensure_ascii=True, default=str) + '\n')
 
 
-def iter_source_files(config, on_error=None, extensions=None):
+def iter_source_files(config, on_error=None, extensions=None, *, all_extensions=False):
     """Traverse configured source folders, including directory symlinks.
 
     Ancestor inodes prevent symlink loops; each logical path is retained.
+    all_extensions is for specialty-source inventory; crawler filters still apply.
     """
     root = Path(config.KB_ROOT)
     if extensions is None:
@@ -107,7 +118,7 @@ def iter_source_files(config, on_error=None, extensions=None):
             try:
                 if entry.is_dir(follow_symlinks=True):
                     yield from walk(current, ancestors | {identity})
-                elif entry.is_file(follow_symlinks=True) and current.suffix.lower() in extensions:
+                elif entry.is_file(follow_symlinks=True) and (all_extensions or current.suffix.lower() in extensions):
                     yield current
             except OSError as exc:
                 if on_error:
@@ -140,27 +151,39 @@ def clean_text(text):
     return text if any(char.isalnum() for char in text) else ''
 
 
-def split_text(text, size, overlap):
-    """Simple deterministic overlapping text chunks."""
-    text = clean_text(text.replace('\x00', '').replace('\r\n', '\n'))
+def split_text(text, size, overlap, clean=True):
+    """Split on natural boundaries with an approximate overlap."""
+    text = text.replace('\x00', '').replace('\r\n', '\n')
+    if clean:
+        text = clean_text(text)
     size = max(200, int(size))
     overlap = max(0, min(int(overlap), size // 3))
     start = 0
     while start < len(text):
         end = min(start + size, len(text))
         if end < len(text):
-            # Prefer a paragraph / sentence boundary in the last 40%.
-            boundaries = [text.rfind(marker, start + size * 3 // 5, end)
-                          for marker in ('\n\n', '\n', '. ', ' ')]
-            cut = max(boundaries)
-            if cut >= 0:
-                end = cut + (2 if text[cut:cut+2] == '. ' else 1)
+            lower = start + size * 3 // 5
+            for marker in ('\n\n', '\n', '. ', ' '):
+                cut = text.rfind(marker, lower, end)
+                if cut >= lower:
+                    end = cut + len(marker)
+                    break
         chunk = text[start:end].strip()
         if any(char.isalnum() for char in chunk):
             yield chunk
         if end == len(text):
             break
-        start = max(start + 1, end - overlap)
+        desired = max(start + 1, end - overlap)
+        if overlap:
+            # Prefer a line boundary; otherwise start at the next word.
+            line = text.find('\n', desired, end)
+            if line >= 0 and line + 1 < end:
+                desired = line + 1
+            elif desired > 0 and not text[desired - 1].isspace() and not text[desired].isspace():
+                space = re.search(r'\s+', text[desired:end])
+                if space and desired + space.end() < end:
+                    desired += space.end()
+        start = desired
 
 
 class _HTMLText(HTMLParser):
@@ -186,7 +209,70 @@ class _HTMLText(HTMLParser):
             self.parts.append(data)
 
 
-def extract_text(path, converter=None):
+def normalize_pdf_tables(text):
+    """Remove Markdown table alignment padding without changing prose or code blocks."""
+    lines = []
+    fence_char = None
+    fence_length = 0
+    for line in text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        fence = re.match(r'(`{3,}|~{3,})', stripped)
+        if fence:
+            marker = fence.group(1)
+            if fence_char is None:
+                fence_char, fence_length = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_length:
+                fence_char = None
+                fence_length = 0
+            lines.append(line)
+            continue
+        if fence_char is None and re.match(r'^[ \t]*\|.*\|[ \t]*(?:\r?\n)?$', line):
+            line = re.sub(r'(?<=\|)[ \t]{2,}', ' ', line)
+            line = re.sub(r'[ \t]{2,}(?=\|)', ' ', line)
+            if re.fullmatch(r'[ \t]*\|[ \t:|\-]*-{3,}[ \t:|\-]*\|[ \t]*(?:\r?\n)?', line):
+                line = re.sub(r'-{4,}', '---', line)
+        lines.append(line)
+    return ''.join(lines)
+
+
+def clean_pdf_noise(text):
+    """Remove empty headings and dotted TOC leaders, retaining their text and page numbers."""
+    lines = []
+    fence = None
+    for line in text.splitlines(keepends=True):
+        match = re.match(r'^[ \t]*(`{3,}|~{3,})', line)
+        if match:
+            marker = match.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif marker[0] == fence[0] and len(marker) >= fence[1]:
+                fence = None
+        elif fence is None:
+            if re.fullmatch(r'[ \t]*#{1,6}[ \t]*\r?\n?', line):
+                continue
+            # A table may place the page number in a different cell.
+            if re.search(r'\d', line):
+                line = re.sub(r'\.{5,}', ' ', line)
+        lines.append(line)
+    cleaned = ''.join(lines)
+    return join_known_pdf_words(cleaned)
+
+
+def join_known_pdf_words(text):
+    """Join broken words only when their unbroken spelling occurs elsewhere."""
+    words = {word.casefold() for word in re.findall(r'[^\W\d_]+', text, re.UNICODE)}
+    pattern = re.compile(r'(?<![\w-])([^\W\d_]{3,})-[ \t]*(?:\n[ \t]*){1,2}([^\W\d_]{2,})(?![\w-])', re.UNICODE)
+    def replace(match):
+        combined = match.group(1) + match.group(2)
+        return combined if combined.casefold() in words else match.group(0)
+    # Preserve fenced code and Markdown tables.
+    pieces = re.split(r'(^[ \t]*(?:`{3,}|~{3,})[^\n]*\n.*?^[ \t]*(?:`{3,}|~{3,})[^\n]*(?:\n|$))', text, flags=re.MULTILINE | re.DOTALL)
+    for i in range(0, len(pieces), 2):
+        pieces[i] = pattern.sub(replace, pieces[i])
+    return ''.join(pieces)
+
+
+def extract_text(path, converter=None, *, pdf_table_cleanup=True, pdf_noise_cleanup=False):
     suffix = path.suffix.lower()
     if suffix in TEXT_EXTENSIONS:
         return path.read_text(encoding='utf-8-sig', errors='replace')
@@ -207,16 +293,60 @@ def extract_text(path, converter=None):
         return '\n\n'.join(parts)
     if converter is None:
         raise RuntimeError('Docling converter not initialised')
-    return converter.convert(str(path)).document.export_to_markdown()
+    text = converter.convert(str(path)).document.export_to_markdown()
+    if suffix == '.pdf':
+        if pdf_table_cleanup:
+            text = normalize_pdf_tables(text)
+        if pdf_noise_cleanup:
+            text = clean_pdf_noise(text)
+    return text
 
 
-def parquet_path(config, source):
-    relative = source.relative_to(Path(config.KB_ROOT))
-    return Path(config.OUTPUT_ROOT) / 'rag' / 'chunks' / relative.parent / (relative.name + '.parquet')
+ARTIFACTS = ('chunks', 'pdf-images', 'special')
+
+
+def artifact_root(config, artifact='chunks'):
+    if artifact not in ARTIFACTS:
+        raise ValueError(f'Unbekannter Parquet-Typ: {artifact}')
+    return Path(config.OUTPUT_ROOT) / 'rag' / artifact
+
+
+def artifact_doc_id(relative, artifact='chunks'):
+    """Eine eigene Generation je Aufbereitung; Originalpfad bleibt unverändert."""
+    identifier = relative if artifact == 'chunks' else f'llmeng:{artifact}:{relative}'
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, identifier))
+
+
+def parquet_path(config, source, *, artifact=None):
+    relative = Path(source).relative_to(Path(config.KB_ROOT))
+    if artifact is None:
+        artifact = 'chunks'
+        if os.getenv('LLMENG_SPECIAL_EXTRACT') == '1':
+            from repositories import repository_options, is_special
+            opts, _ = repository_options(config, source)
+            if 'exclude' in opts and not is_special(config, source):
+                # Fachskripte dürfen Standarddokumente zusätzlich anreichern.
+                artifact = 'special'
+    return artifact_root(config, artifact) / relative.parent / (relative.name + '.parquet')
+
+
+def iter_parquet_artifacts(config):
+    for artifact in ARTIFACTS:
+        root = artifact_root(config, artifact)
+        for source in sorted(root.rglob('*.parquet')):
+            yield artifact, source.relative_to(root), source
+
+
+def artifact_relative(config, path):
+    for artifact in ARTIFACTS:
+        root = artifact_root(config, artifact)
+        if path.is_relative_to(root):
+            return artifact, path.relative_to(root)
+    raise ValueError(f'Kein Parquet-Quellpfad: {path}')
 
 
 def _prep_signature(config):
-    value = f'{PREPARATION_VERSION}:{config.CHUNK_CHARS}:{config.CHUNK_OVERLAP}'
+    value = f'{PREPARATION_VERSION}:{config.CHUNK_CHARS}:{config.CHUNK_OVERLAP}:{getattr(config, "TEXT_CLEANUP", True)}'
     return hashlib.sha256(value.encode()).hexdigest()[:20]
 
 
@@ -238,6 +368,7 @@ def prepare_documents(config, *, outputs=None):
 
     result = {'scanned': 0, 'prepared': 0, 'skipped': 0, 'empty': 0, 'errors': 0, 'chunks': 0}
     signature = _prep_signature(config)
+    extraction_seconds = chunk_seconds = 0.0
     converter = None
     converter_error = None
 
@@ -256,8 +387,15 @@ def prepare_documents(config, *, outputs=None):
         relative = source.relative_to(Path(config.KB_ROOT))
         target = parquet_path(config, source)
         try:
+            # Only PDFs need re-extraction when PDF-specific options change.
+            document_signature = signature
+            if source.suffix.lower() == '.pdf':
+                settings = (f'{signature}:pdf-tables-4:{getattr(config, "PDF_TEXT_TABLE_STRUCTURE", True)}:'
+                            f'{getattr(config, "PDF_TABLE_CLEANUP", True)}:'
+                            f'{getattr(config, "PDF_NOISE_CLEANUP", False)}')
+                document_signature = hashlib.sha256(settings.encode()).hexdigest()[:20]
             stat = source.stat()
-            version = f'{stat.st_size}:{stat.st_mtime_ns}:{signature}'
+            version = f'{stat.st_size}:{stat.st_mtime_ns}:{document_signature}'
             if target.is_file():
                 metadata = pq.read_metadata(target).metadata or {}
                 if metadata.get(b'source_version') == version.encode():
@@ -274,7 +412,7 @@ def prepare_documents(config, *, outputs=None):
                     from docling.datamodel.base_models import InputFormat
                     from docling.datamodel.pipeline_options import PdfPipelineOptions
                     options = PdfPipelineOptions(
-                        do_ocr=False, do_table_structure=False,
+                        do_ocr=False, do_table_structure=getattr(config, 'PDF_TEXT_TABLE_STRUCTURE', True),
                         generate_page_images=False, generate_picture_images=False,
                     )
                     converter = DocumentConverter(format_options={
@@ -284,12 +422,19 @@ def prepare_documents(config, *, outputs=None):
                     converter_error = f'Docling unavailable: {exc}'
                     raise
 
-            text = extract_text(source, converter)
+            started = time.monotonic()
+            text = extract_text(source, converter,
+                pdf_table_cleanup=getattr(config, 'PDF_TABLE_CLEANUP', True),
+                pdf_noise_cleanup=getattr(config, 'PDF_NOISE_CLEANUP', False))
+            extraction_seconds += time.monotonic() - started
             path = relative.as_posix()
             doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, path))
             parts = relative.parts
             areas = ['/'.join(parts[:i]) for i in range(1, len(parts))]
-            chunks = list(split_text(text, config.CHUNK_CHARS, config.CHUNK_OVERLAP))
+            started = time.monotonic()
+            chunks = list(split_text(text, config.CHUNK_CHARS, config.CHUNK_OVERLAP,
+                                     clean=getattr(config, 'TEXT_CLEANUP', True)))
+            chunk_seconds += time.monotonic() - started
             records = [{
                 'doc_id': doc_id, 'chunk_id': i, 'path': path,
                 'title': source.stem, 'FileType': source.suffix.lower().lstrip('.'),
@@ -300,7 +445,7 @@ def prepare_documents(config, *, outputs=None):
             from web_sources import with_provenance
             table = with_provenance(table, config, source).replace_schema_metadata({
                 b'source_version': version.encode(),
-                b'preparation_version': signature.encode(),
+                b'preparation_version': document_signature.encode(),
             })
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + f'.{uuid.uuid4().hex}.tmp')
@@ -321,6 +466,7 @@ def prepare_documents(config, *, outputs=None):
         finally:
             print_progress(config, 'Preparation', result)
 
+    print(f'Aufbereitung: Extraktion {extraction_seconds:.2f} s, Chunking {chunk_seconds:.2f} s', flush=True)
     print_progress(config, 'Preparation', result, complete=True)
     return result
 
@@ -388,6 +534,8 @@ def index_documents(config, *, outputs=None):
     import pyarrow.parquet as pq
 
     result = {'scanned': 0, 'indexed': 0, 'skipped': 0, 'points': 0, 'empty': 0, 'errors': 0}
+    index_started = time.monotonic()
+    embed_seconds = upsert_seconds = 0.0
     try:
         backend = VectorBackend(config)
         backend.ensure_collection()
@@ -398,19 +546,17 @@ def index_documents(config, *, outputs=None):
         print('Qdrant initialisation failed:', exc)
         return result
 
-    folder = Path(config.OUTPUT_ROOT) / 'rag' / 'chunks'
-    state_root = Path(config.OUTPUT_ROOT) / 'qdrant' / 'state'
-    if not folder.is_dir():
-        print('No Parquet directory:', folder)
+    if not any(artifact_root(config, kind).is_dir() for kind in ARTIFACTS):
+        print('No Parquet directory:', artifact_root(config))
         return result
     from web_sources import selected_for_index
-    for source in sorted(folder.rglob('*.parquet')):
-        relative = source.relative_to(folder)
+    for artifact, relative, source in iter_parquet_artifacts(config):
         if not relative.parts or relative.parts[0] not in config.SOURCE_DIRS:
             continue
         if not selected_for_index(config, relative):
             continue
         result['scanned'] += 1
+        state_root = Path(config.OUTPUT_ROOT) / 'qdrant' / ('state' if artifact == 'chunks' else 'state-' + artifact)
         marker = state_root / relative.parent / (relative.name + '.json')
         try:
             parquet = pq.ParquetFile(source)
@@ -424,7 +570,7 @@ def index_documents(config, *, outputs=None):
             fingerprint = hashlib.sha256((config.QDRANT_URL + ':' +
                                           config.QDRANT_COLLECTION + ':' + generation).encode()).hexdigest()
             rel_doc = relative.as_posix()[:-len('.parquet')]
-            doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, rel_doc))
+            doc_id = artifact_doc_id(rel_doc, artifact)
 
             if marker.is_file():
                 saved = json.loads(marker.read_text(encoding='utf-8'))
@@ -466,15 +612,24 @@ def index_documents(config, *, outputs=None):
 
             for batch in parquet.iter_batches(batch_size=config.UPSERT_BATCH_SIZE):
                 records = batch.to_pylist()
+                # Externe Fachskripte können noch die alte doc_id schreiben.
+                # Für zusätzliche Artefakte gelten stets getrennte IDs.
+                if artifact != 'chunks':
+                    for item in records:
+                        item['doc_id'] = doc_id
+                started = time.monotonic()
                 vectors = backend.embed([record['embedding_text'] for record in records])
+                embed_seconds += time.monotonic() - started
                 points = [backend.models.PointStruct(
                     id=_point_id(item['doc_id'], generation, item['chunk_id']),
                     vector=vector,
                     payload={**item, 'generation': generation},
                 ) for item, vector in zip(records, vectors)]
+                started = time.monotonic()
                 backend.client.upsert(
                     collection_name=config.QDRANT_COLLECTION, points=points, wait=True,
                 )
+                upsert_seconds += time.monotonic() - started
 
             # New points exist before old generations are removed.
             condition = backend.models.Filter(
@@ -509,6 +664,7 @@ def index_documents(config, *, outputs=None):
             log_event(config, 'qdrant', 'ERROR', relative, f'{type(exc).__name__}: {exc}')
         finally:
             print_progress(config, 'Qdrant', result)
+    print(f'Indexierung: gesamt {time.monotonic() - index_started:.2f} s, Embedding {embed_seconds:.2f} s, Upsert {upsert_seconds:.2f} s', flush=True)
     print_progress(config, 'Qdrant', result, complete=True)
     return result
 

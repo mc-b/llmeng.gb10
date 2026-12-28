@@ -60,7 +60,7 @@ Ein Chunk ist ein aufbereiteter Inhaltsteil. In llmeng wird jeder Chunk mit sein
 
 ### Woher kommen die Daten für den Index?
 
-Die Extraktionsnotebooks schreiben pro Quelldatei eine Parquet-Datei unter `kb-output/rag/chunks/`. Notebook `02-rag/06-index.ipynb` liest diese Dateien und schreibt die Points in die konfigurierte Collection.
+Die Extraktionsnotebooks schreiben pro Quelldatei eine Parquet-Datei unter `kb-output/rag/chunks/`. Zusätzliche PDF-Bilder und Fachdatensätze liegen unter `kb-output/rag/pdf-images/` bzw. `kb-output/rag/special/`. Notebook `02-rag/06-index.ipynb` liest alle drei Ablagen und schreibt die Points in die konfigurierte Collection.
 
 ### Was geschieht bei wiederholter Indexierung?
 

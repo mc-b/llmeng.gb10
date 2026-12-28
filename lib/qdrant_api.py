@@ -1,10 +1,10 @@
 from urllib.parse import quote
-import requests
 
 HTTP_TIMEOUT = (10, 1800)
 
 class Qdrant:
     def __init__(self, url, api_key=None):
+        import requests
         self.url = url.rstrip('/')
         self.api_key = api_key
         self.session = requests.Session()
@@ -45,8 +45,8 @@ def collection_path(collection):
     return '/collections/' + quote(collection, safe='')
 
 
-def scroll_pages(client, collection, point_filter=None, vectors=False, limit=64):
-    body = {'limit': limit, 'with_payload': True, 'with_vector': vectors}
+def scroll_pages(client, collection, point_filter=None, vectors=False, limit=64, *, payload=True):
+    body = {'limit': limit, 'with_payload': payload, 'with_vector': vectors}
     if point_filter is not None:
         body['filter'] = point_filter
     while True:

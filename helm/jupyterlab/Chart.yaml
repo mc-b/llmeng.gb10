@@ -1,5 +1,7 @@
 apiVersion: v2
 name: jupyterlab
 description: JupyterLab für Knowledge Base Engineering
-version: 14.0.1
+
 type: application
+version: 2.0.0
+appVersion: "2.0.0"

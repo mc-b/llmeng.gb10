@@ -14,9 +14,9 @@ from rag_encoding import decode_source
 STRUCTURE_VERSION = 'structure-4.0'
 
 # V4 keeps a single Parquet namespace and document ID for every source file.
-STRUCTURED_EXTENSIONS = {
-    '.ipynb', '.md', '.markdown', '.yaml', '.yml', '.json', '.sh', '.bash',
-    '.sql', '.tf', '.tfvars', '.xml', '.xsd',
+CONFIG_EXTENSIONS = {'.yaml', '.yml', '.json', '.xml', '.xsd'}
+STRUCTURED_EXTENSIONS = CONFIG_EXTENSIONS | {
+    '.ipynb', '.md', '.markdown', '.sh', '.bash', '.sql', '.tf', '.tfvars',
 }
 
 LIST_FIELDS = ('heading_path', 'commands', 'resource_keys', 'references', 'images',

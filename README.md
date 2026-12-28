@@ -106,9 +106,12 @@ DATA_ROOT=$(python3 config/instance.py "$NS" data-root)
 PROJECT_ROOT=$(python3 config/instance.py "$NS" project-root)
 MODEL_PROFILE=$(python3 config/instance.py "$NS" llm-profile)
 HF_CACHE=$(python3 config/instance.py "$NS" hf-cache)
+VLLM_ROOT=$(python3 config/instance.py vllm data-root)
+sudo install -d -o 1000 -g 1000 \
+    "$VLLM_ROOT/runtime"
 sudo install -d -o 1000 -g 1000 \
     "${PROJECT_ROOT:?PROJECT_ROOT is missing}/" "$DATA_ROOT" \
-    "$DATA_ROOT"/{kb,kb-output,jupyterlab,vllm,open-webui} \
+    "$DATA_ROOT"/{kb,kb-output,jupyterlab,runtime,open-webui} \
     "$DATA_ROOT"/kb-output/{qdrant,qdrant/storage,lora,images} \
     "$HF_CACHE" "$HF_CACHE/hub" \
     "$DATA_ROOT"/open-webui/{open-webui,open-webui/data,open-webui/cache}
@@ -124,69 +127,68 @@ sudo rsync -aR --checksum --chown=1000:1000 \
     "${PROJECT_ROOT:?PROJECT_ROOT is missing}/"
 ```
 
-Alle Verzeichnisse müssen auf dem Ziel-Node liegen und für UID/GID `1000:1000` beschreibbar sein.
+Alle Instanzverzeichnisse müssen auf dem Ziel-Node liegen und für UID/GID `1000:1000` beschreibbar sein. Externe Datenquellen benötigen nur Leserechte.
 
 ## Installation (alles auf GB10 Rechner)
 
-
 ```bash
-helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace --set service.type=NodePort \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m 
     
-helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml --wait
+helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --wait
 
-helm upgrade --install open-webui ./helm/open-webui -n "$NS" -f config/config.yaml --wait --timeout 30m
+helm upgrade --install open-webui ./helm/open-webui -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 30m
     
-helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.yaml --wait --timeout 120m
+helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 120m
 ```
 
-* Übergib `-f config/config.yaml` bei jedem Helm-Befehl.
+* Übergib `-f config/config.yaml` bei jedem Helm-Befehl und zusätzlich `-f config/sources.yaml` bei JupyterLab und Open WebUI für die externen Read-only-Mounts.
+* Externe Verzeichnisse lassen sich mit `include` und relativen Linkpfaden in bestehende Repository-Strukturen einordnen. Beide Charts und Notebook 01 verwenden dieselbe `sources.yaml`; siehe [Konfiguration](CONFIGURATION.md#lokale-daten-fachquellen-und-pdf-bilder).
 * `global.root` ist der Basispfad. Der Namespace wird angehängt; der Projektcode liegt darunter in `project/`.
 * JupyterLab und Open WebUI nutzen standardmässig NodePorts, alle anderen Dienste ClusterIP. Modelle lassen sich bei Bedarf per `--set service.type=NodePort` freischalten.
 * Ingress und API-Keys sind in den Charts konfigurierbar.
 
-
 ## Verteilte Installation (GB10 nur LLM, Rest z.B. auf Terra Mini PC)
-
-Die LLMs werden nach der Installation auf null Replikate skaliert, damit sie bis zur gezielten Aktivierung mit `--replicas=1` keinen GPU-Speicher belegen.
 
 ### Auf dem GB10 (z.B. DGX Spark) Rechner
 
-**Qwen3.6-35B-A3B** ist ein Mixture-of-Experts-Modell mit insgesamt 35 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind; die NVFP4-Quantisierung reduziert den Speicherbedarf. Es läuft auf **NodePort 30016** mit deaktiviertem Thinking, automatischem Tool-Calling, 131’072 Tokens Kontextlänge und bis zu 16 parallelen Anfragen.
+Als Default Model wird **nvidia/Qwen4-35B-A3B-NVFP4** ein Mixture-of-Experts-Modell mit insgesamt 35 Milliarden Parametern verwendet. Die NVFP4-Quantisierung reduziert den Speicherbedarf. Es läuft auf **NodePort 30014** mit automatischem Tool-Calling, 262'144 Tokens Kontextlänge und bis zu 16 parallelen Anfragen.
 
 ```bash
-helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
-kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
+kubectl -n vllm scale deployment "$MODEL_PROFILE" --replicas=0    
 ```
 
 **Weitere Modelle**:
+
+Die LLMs werden nach der Installation auf null Replikate skaliert, damit sie bis zur gezielten Aktivierung mit `--replicas=1` keinen GPU-Speicher belegen.
 
 **Qwen3.5-2B** ist ein kompaktes Sprachmodell mit zwei Milliarden Parametern, das sich für einfache Aufgaben und den Betrieb mit begrenzten Ressourcen eignet. Es läuft auf **NodePort 30002** mit deaktiviertem Thinking, automatischem Tool-Calling, 16’384 Tokens Kontextlänge und bis zu zwei parallelen Anfragen.
 
 ```bash
 MODEL_PROFILE=qwen35-2b
-helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
-kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
+kubectl -n vllm scale deployment "$MODEL_PROFILE" --replicas=0    
 ```
 
 **gpt-oss-20b** ist ein offenes Mixture-of-Experts-Modell von OpenAI mit rund 21 Milliarden Parametern, von denen pro Token etwa 3,6 Milliarden aktiv sind. Es läuft auf **NodePort 30012** mit **Thinking aktiviert**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu vier parallelen Anfragen.
 
 ```bash
 MODEL_PROFILE=gptoss20b
-helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
-kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
+kubectl -n vllm scale deployment "$MODEL_PROFILE" --replicas=0    
 ```
 
 **Nemotron-3-Nano-Omni-30B-A3B** ist ein multimodales Mixture-of-Experts-Modell von NVIDIA mit 30 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind. Es läuft auf **NodePort 30013** mit **aktiviertem Thinking**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu acht parallelen Anfragen.
 
 ```bash
 MODEL_PROFILE=nemotron3
-helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n "$NS" --create-namespace \
+helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m --set service.type=NodePort
-kubectl -n "$NS" scale deployment "$MODEL_PROFILE" --replicas=0
+kubectl -n vllm scale deployment "$MODEL_PROFILE" --replicas=0    
 ```
 
 Die vier Modelle eignen sich für unterschiedliche Aufgaben auf dem GB10:
@@ -211,7 +213,7 @@ Als User `ubuntu`:
 | Open WebUI | `http://cluster.example:30080` |
 | JupyterLab | `http://cluster.example:30008` |
 | Qdrant | `http://qdrant:6333` (intern), (extern: NodePort 30033) |
-| Qwen3.6 | `http://qwen36:8000/v1` (intern), (extern: NodePort 30016) |
+| Qwen3.6 | `http://qwen4:8000/v1` (intern), (extern: NodePort 30016) |
 | MCP | `http://open-webui-mcp:8000/mcp` (intern) |
 
 **Status und Zugangsdaten abfragen:**
@@ -232,12 +234,14 @@ kubectl -n "$NS" get secret jupyterlab-secret -o jsonpath='{.data.JUPYTER_TOKEN}
 ${DATA_ROOT}/                  Instanz (Host und JupyterLab)
   project/                    Projekt-Checkout
     prompts/                  Zusätzliche Fragen für Open WebUI
+    qdrant-*.tgz              Qdrant-Transferarchive aus Notebook 08
   kb/<repository>/            Git-Repositories, Originaldateien
   kb-output/
-    rag/chunks/                Parquet pro Originaldatei
+    rag/chunks/                Standard-Parquet pro Originaldatei
+    rag/pdf-images/            zusätzliche PDF-Bilddatensätze
+    rag/special/               zusätzliche Fachdatensätze
     qdrant/storage/            Qdrant-Datenbank
     qdrant/state/              Indexierungsstatus
-    qdrant/snapshots/          Exportierte Snapshots
     images/                    Extrahierte Bilder, Vorschauen und Cache
     tables/                    Erkannte Tabellen
     prompts/                   Open-WebUI-JSON
@@ -264,6 +268,14 @@ ${DATA_ROOT}/                  Instanz (Host und JupyterLab)
 
 Die Notebooks 02, 03, 04 und 06 melden den Fortschritt nach jeweils 10 geprüften Dateien (`LOG_EVERY`) und beim Abschluss. Der Zeitstempel ist wie im JSONL-Protokoll in UTC. Bei der Extraktion zählt `chunks` die in diesem Lauf geschriebenen Chunks. Wiederverwendete Dateien erhöhen nur `scanned` und `skipped`.
 
+### Export, Import und Bestandskontrolle (08, 08b, 08c)
+
+* [08 · Qdrant Export/Import](notebooks/02-rag/08-management.ipynb): Überträgt Qdrant-Daten als TGZ, ohne gleichzeitige Verbindung zu zwei Instanzen. Mit `SCOPE = ["topics/m300", "tbz-it", "ech"]` werden mehrere Scopes als eine Vereinigung exportiert. Der Import ersetzt die vorhandenen Punkte dieser Scopes vollständig; die übrigen Punkte bleiben unverändert. `SCOPE = None` exportiert alle Collections als Snapshots und ersetzt beim Import die gleichnamigen Collections. Die lokale Qdrant-Verbindung stammt aus der Instanzkonfiguration.
+* [08b · KB-Dateien exportieren](notebooks/02-rag/08b-kb-export.ipynb): Originaldateien und lokale Aufbereitung separat als TGZ mit derselben Scope-Auflösung exportieren. Hier bedeutet `None` alle konfigurierten KB-Quellen.
+* [08c · KB-Aufbereitungsstatistik](notebooks/02-rag/08c-statistics.ipynb): Logtotale je Extraktionsphase, Bestandsvergleich Quellen/Parquet/Qdrant nach Verarbeitung und Dateiendung mit Totalen sowie Topic-Soll/Ist inklusive fehlender und falscher Zuordnungen.
+
+Während Transfer oder Bestandskontrolle keine parallele Indexierung, Topic-Synchronisation oder Cleanup ausführen. Auf der Zielinstanz müssen Quellen- und Topic-Konfiguration zum Scope-Archiv passen. Vor dem Import die Vorschau kontrollieren und den destruktiven Austausch bestätigen. Ein Transfer ist nicht transaktional; nach einem Abbruch kann derselbe Import erneut gestartet werden. Keine Embeddings werden neu berechnet.
+
 ### Dateilinks und Zugriff aus Open WebUI
 
 Pfade in Parquet und Qdrant bleiben neutral; die konkreten URLs entstehen erst bei der Ausgabe:
@@ -282,10 +294,21 @@ Bei JPG- und JPEG-Treffern lädt Open WebUI die Vorschau über die Adresse des O
 
 ## Installation entfernen
 
+Umgebung
+
 ```bash
+NS=llmeng
 helm list -n "$NS"
-helm uninstall jupyterlab open-webui qdrant qwen36 -n "$NS"
+helm uninstall jupyterlab open-webui qdrant -n "$NS"
 kubectl delete ns "$NS"
+```
+
+LLM Model
+
+```bash
+helm list -n vllm
+helm uninstall qwen4 -n vllm
+kubectl delete ns vllm
 ```
 
 - - -

@@ -18,3 +18,5 @@ LLMENG_SOURCE_DIR="$PWD" bash ./jupyter-lab.sh
 ```
 
 Wird das Skript über eine Pipe gestartet, muss `LLMENG_SOURCE_DIR` auf einen vorhandenen Checkout zeigen. `TORCH_INDEX` kann bei Bedarf einen passenden PyTorch-Wheel-Index vorgeben. Der bestehende `ai`-Kernel wird wie bisher eingerichtet; `SKIP_LIBRARIES=true` überspringt nur diesen, nicht den llmeng-Kernel. Die Installation von Qdrant, WebUI und den Projektdateien ist noch nicht Bestandteil dieses Schritts.
+
+Bei externen Quellen aus `sources.yaml` den Chart mit `-f config/config.yaml -f config/sources.yaml` installieren bzw. aktualisieren, damit die angegebenen Verzeichnisse read-only gemountet werden.

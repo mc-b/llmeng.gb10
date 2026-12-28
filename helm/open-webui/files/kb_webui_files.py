@@ -1,6 +1,7 @@
 """Authenticated, read-only same-origin access to indexed KB files."""
 from io import BytesIO
 import os
+import json
 import stat
 from pathlib import Path
 from urllib.parse import quote
@@ -126,6 +127,15 @@ def file_location(logical):
         if not output_allowed(parts[1:]):
             raise HTTPException(404, 'KB file not found')
         return MOUNT / 'kb-output/images', parts[2:]
+    # Admin-konfigurierte read-only-Mounts. Niemals einen Symlink aus der KB
+    # auflösen; nur feste, beim Helm-Deployment gesetzte logische Präfixe.
+    aliases = json.loads(os.environ.get('KB_EXTERNAL_SOURCES', '{}'))
+    for length in range(len(parts)-1, 0, -1):
+        prefix = '/'.join(parts[:length])
+        target = aliases.get(prefix)
+        if (isinstance(target, str) and target.startswith('/opt/kb-external/')
+                and target.removeprefix('/opt/kb-external/').isdigit()):
+            return Path(target), parts[length:]
     return MOUNT / 'kb', parts
 
 

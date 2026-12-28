@@ -92,3 +92,47 @@ def snapshot_copy(source, target, collections=None, *, snapshot_dir, copy_aliase
     if actions:
         target.request('POST', '/collections/aliases', json={'actions': actions})
     print(f'[{timestamp()}] Snapshot copy complete. Aliases:', target.aliases())
+
+
+def download_snapshot(source, collection, local_file):
+    """Create a collection snapshot, download and verify it; delete server copy."""
+    path = collection_path(collection)
+    expected = source.count(collection)
+    snapshot = source.request('POST', path + '/snapshots', params={'wait': 'true'})
+    snapshot_path = path + '/snapshots/' + quote(snapshot['name'], safe='')
+    checksum = hashlib.sha256()
+    try:
+        with source.session.get(source.url + snapshot_path, stream=True, timeout=HTTP_TIMEOUT) as response:
+            response.raise_for_status()
+            with Path(local_file).open('wb') as output:
+                for chunk in response.iter_content(8 * 1024 * 1024):
+                    output.write(chunk)
+                    checksum.update(chunk)
+        if snapshot.get('checksum') and checksum.hexdigest() != snapshot['checksum'].lower():
+            raise RuntimeError('Snapshot checksum mismatch')
+        if snapshot.get('size') is not None and Path(local_file).stat().st_size != snapshot['size']:
+            raise RuntimeError('Snapshot file size mismatch')
+        if source.count(collection) != expected:
+            raise RuntimeError(f'{collection}: point count changed during export')
+        return expected
+    finally:
+        source.request('DELETE', snapshot_path, params={'wait': 'true'})
+
+
+def restore_snapshot(target, collection, local_file, expected):
+    """Restore a verified local snapshot to an absent collection."""
+    path = collection_path(collection)
+    command = ['curl', '--silent', '--show-error', '--fail-with-body', '--connect-timeout', '10',
+               '-X', 'POST', '-F', f'snapshot=@{local_file}',
+               target.url + path + '/snapshots/upload?priority=snapshot&wait=true']
+    config = None
+    if target.api_key:
+        command[1:1] = ['--config', '-']
+        config = 'header = ' + json.dumps('api-key: ' + target.api_key) + '\n'
+    response = subprocess.run(command, input=config, text=True, capture_output=True)
+    if response.returncode or json.loads(response.stdout).get('status') != 'ok':
+        raise RuntimeError(f'Snapshot restore failed: {response.stderr} {response.stdout[:1000]}')
+    actual = target.count(collection)
+    if actual != expected:
+        raise RuntimeError(f'{collection}: expected {expected}, restored {actual}')
+    return actual

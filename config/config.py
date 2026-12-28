@@ -22,7 +22,7 @@ OUTPUT_ROOT = DATA_ROOT / 'kb-output'
 if str(PROJECT_ROOT / 'lib') not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / 'lib'))
 from repositories import load_source_config
-REPOSITORIES, SOURCE_GROUPS, WEBSITES = load_source_config(PROJECT_ROOT / 'config/sources.yaml')
+REPOSITORIES, SOURCE_GROUPS, WEBSITES, REPOSITORY_OPTIONS = load_source_config(PROJECT_ROOT / 'config/sources.yaml', with_options=True)
 # Git-Gruppen bilden je eine Kategorie. Jede Webseite hat ein eigenes Verzeichnis.
 SOURCE_DIRS = tuple(dict.fromkeys(path.split('/')[0] for path in REPOSITORIES)) + tuple(WEBSITES)
 QDRANT_URL = _shared['qdrant']['url']
@@ -40,11 +40,15 @@ CODE_LANGUAGES = {
     '.go': 'go',
 }
 
-CHUNK_CHARS = 1600
-CHUNK_OVERLAP = 160
+CHUNK_CHARS = 3400
+CHUNK_OVERLAP = 320
 EMBED_BATCH_SIZE = 16
 UPSERT_BATCH_SIZE = 64
 LOG_EVERY = 10
+PDF_TEXT_TABLE_STRUCTURE = False  # Docling-Tabellenerkennung, langsam!
+PDF_TABLE_CLEANUP = True        # Abstände und Trennstriche in PDF-Tabellen bereinigen
+TEXT_CLEANUP = True             # Bildplatzhalter und überzählige Leerzeilen entfernen
+PDF_NOISE_CLEANUP = True       # Leere Überschriften und Punktreihen bereinigen
 
 
 LLM_PROFILE = _shared['llm']['profile']
@@ -55,8 +59,13 @@ OPENAI_BASE_URL = _shared['llm']['url']
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', 'EMPTY')
 OPEN_WEBUI_URL = _shared['openWebUIUrl']
 OPEN_WEBUI_API_KEY = os.getenv('OPEN_WEBUI_API_KEY', '')
+
 # Qwen-Optionen nur für das konfigurierte Qwen-Modell verwenden.
-CHAT_TEMPLATE_KWARGS = json.loads(os.getenv('CHAT_TEMPLATE_KWARGS', '{"enable_thinking": false}' if LLM_PROFILE == 'qwen36' else '{}'))
+CHAT_TEMPLATE_KWARGS = json.loads(os.getenv(
+    'CHAT_TEMPLATE_KWARGS',
+    '{"enable_thinking": false}'
+    if LLM_PROFILE in ('qwen36', 'qwen4') else '{}'
+))
 RAG_TOP_K = 6
 IMAGE_SOURCE_DIRS = ()
 IMAGE_EXCLUDE_NAMES = ('folder.jpg', 'thumbs.db')
@@ -77,7 +86,7 @@ PDF_DOCLING_TABLE_MODE = 'fast'
 PDF_OCR_LANGUAGES = ('deu', 'eng')
 PDF_OCR_DPI = 300
 PDF_GRID_DETECTION = True
-PDF_EXTRACT_IMAGES = True
+PDF_EXTRACT_IMAGES = True  # zusätzliches Opt-in je Repository: sources.yaml/pdf_images
 PDF_IMAGE_MAX_SIZE = 4000
 PDF_BATCH_SIZE = 8
 PDF_BATCH_TIMEOUT = 180

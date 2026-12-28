@@ -1,4 +1,4 @@
-model: Qwen/Qwen4-35B-A3B-FP8
+model: nvidia/Qwen4-35B-A3B-NVFP4
 env:
   VLLM_USE_RUST_FRONTEND: '1'
 args:
@@ -6,22 +6,22 @@ args:
 - --tensor-parallel-size
 - '1'
 - --gpu-memory-utilization
-- '0.60'
+- '0.55'
 - --max-model-len
-- '32768'
+- '262144'
 - --max-num-seqs
-- '4'
+- '16'
 - --max-num-batched-tokens
 - '4096'
 - --kv-cache-memory-bytes
-- '4294967296'
+- '8589934592'
 - --kv-cache-dtype
 - fp8
 - --attention-config.indexer_kv_dtype
 - fp8
 - --enable-prefix-caching
 - --engram-config
-- '{"disk_offload":true}'
+- '{"disk_offload":false,"cpu_offload":false}'
 - --disable-flashinfer-autotune
 - --enable-auto-tool-choice
 - --tool-call-parser
@@ -30,3 +30,5 @@ args:
 - qwen4
 - --speculative-config
 - '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+service:
+  nodePort: 30014

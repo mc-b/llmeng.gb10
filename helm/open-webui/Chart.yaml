@@ -1,6 +1,9 @@
 apiVersion: v2
 name: open-webui-kb
 description: Open WebUI mit Qdrant, MCP, LoRA und thematischen Prompts
-version: 14.1.0
+
 type: application
-appVersion: "main"
+version: 2.0.0
+appVersion: "2.0.0"
+
+

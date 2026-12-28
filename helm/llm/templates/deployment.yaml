@@ -2,7 +2,7 @@
 {{- $base := trimSuffix "/" (required "config/config.yaml: global.root fehlt" .Values.global.root) -}}
 {{- $root := printf "%s/%s" $base .Release.Namespace -}}
 {{- $hfHub := printf "%s/vllm/huggingface/hub" $base -}}
-{{- $runtime := printf "%s/vllm/runtime/%s" $root .Release.Name -}}
+{{- $runtime := printf "%s/runtime/%s" $root .Release.Name -}}
 {{- if and .Values.lora.enabled (not .Values.lora.adapters) }}{{ fail "lora.enabled benötigt lora.adapters" }}{{ end -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -112,7 +112,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: cache
-              mountPath: {{ printf "%s/vllm" $root | quote }}
+              mountPath: {{ printf "%s/runtime" $root | quote }}              
             - name: hf-cache
               mountPath: {{ $hfHub | quote }}
             {{- if .Values.lora.enabled }}
@@ -134,7 +134,7 @@ spec:
       volumes:
         - name: cache
           hostPath:
-            path: {{ printf "%s/vllm" $root | quote }}
+            path: {{ printf "%s/runtime" $root | quote }}
             type: Directory
         - name: hf-cache
           hostPath:
