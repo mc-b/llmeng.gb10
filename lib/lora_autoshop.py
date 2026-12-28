@@ -441,11 +441,16 @@ def deployment(run,exports):
         args[args.index(flag)+1]=json.dumps(template)
     elif template:
         args.extend([flag,json.dumps(template)])
+    # NodePort für Open WebUI auf anderen Rechnern; Profil-Port beibehalten.
+    node_port = conf.get('service', {}).get('nodePort') or 30018
     command.extend(['--set','thinking='+str(thinking).lower(),
+                    '--set','service.type=NodePort',
+                    '--set',f'service.nodePort={node_port}',
                     '--set-json','args='+json.dumps(args)])
     print(shlex.join(command))
     print('Open WebUI im selben Namespace', settings['LORA_API_URL'])
     print('Über Namespace-Grenzen im Cluster', f'http://{profile}-lora.{namespace}.svc.cluster.local:8000/v1')
+    print('Open WebUI ausserhalb des Clusters', f'http://<IP-des-LLM-Rechners>:{node_port}/v1')
     print('Modelle',run.opts.served,*model_names(exports),sep='\n')
 
 def check_api(run,exports):
