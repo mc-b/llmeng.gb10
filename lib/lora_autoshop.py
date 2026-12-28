@@ -414,7 +414,23 @@ def deployment(run,exports):
     conf=yaml.safe_load(overlay.read_text())
     if conf.get('model',run.opts.model)!=run.opts.model:
         raise ValueError('Basismodell und LoRA-Profil passen nicht zusammen.')
-    args=conf['args']
+    args=list(conf['args'])
+    # NB 15: acht parallele kurze Einzelchats statt eines allgemeinen LoRA-Servers.
+    # Qwen3-8B BF16: 144 KiB KV je Token, 8 * 512 Tokens = 576 MiB.
+    if profile == 'qwen3-8b':
+        for flag, value in (
+            ('--gpu-memory-utilization', '0.20'),
+            ('--max-model-len', '512'),
+            ('--max-num-seqs', '8'),
+            ('--max-num-batched-tokens', '512'),
+            ('--kv-cache-memory-bytes', '805306368'),  # 768 MiB
+        ):
+            if flag in args:
+                args[args.index(flag)+1]=value
+            else:
+                args.extend([flag,value])
+        if '--enforce-eager' not in args:
+            args.append('--enforce-eager')
     flag='--default-chat-template-kwargs'
     if flag in args:
         args[args.index(flag)+1]=json.dumps(run.opts.template)
