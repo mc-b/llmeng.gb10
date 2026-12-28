@@ -5,15 +5,15 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import uuid
+from urllib.parse import quote
 
 from kb_scope import matches_scope, resolve_scope
-from .qdrant_api import collection_path, standalone
-from .qdrant_extract import (export_selected, selected_ids, delete_selection, import_selected,
-                             check_target_schema, ensure_target_schema, create_collection_body)
-from .qdrant_snapshot import download_snapshot, restore_snapshot
+from .qdrant_api import collection_path, scroll_pages, standalone, HTTP_TIMEOUT
+from .rag_core import timestamp
 
 FORMAT = 'llmeng-qdrant-archive-v1'
 
@@ -39,11 +39,169 @@ def _file_entry(file, count):
     return dict(file=file.name, count=count, size=file.stat().st_size, sha256=_digest(file))
 
 
-def _version(client, version):
+def _version(client, manifest):
     standalone(client)
+    if manifest['mode'] != 'snapshots':
+        return
+
+    version = manifest['qdrant_version']
     actual = client.version()
-    if actual.split('.')[:2] != version.split('.')[:2]:
-        raise ValueError(f'Qdrant-Haupt-/Nebenversion stimmt nicht überein: {version} / {actual}')
+    s = tuple(map(int, version.split('.')[:3]))
+    t = tuple(map(int, actual.split('.')[:3]))
+    if not (
+        s[0] == t[0]
+        and (t[1] == s[1] + 1 or (t[1] == s[1] and t[2] >= s[2]))
+    ):
+        raise ValueError(
+            f'Inkompatible Snapshot-Version: {version} / {actual}'
+        )
+
+
+def download_snapshot(source, collection, local_file):
+    """Create a collection snapshot, download and verify it; delete server copy."""
+    path = collection_path(collection)
+    expected = source.count(collection)
+    snapshot = source.request('POST', path + '/snapshots', params={'wait': 'true'})
+    snapshot_path = path + '/snapshots/' + quote(snapshot['name'], safe='')
+    checksum = hashlib.sha256()
+    try:
+        with source.session.get(source.url + snapshot_path, stream=True, timeout=HTTP_TIMEOUT) as response:
+            response.raise_for_status()
+            with Path(local_file).open('wb') as output:
+                for chunk in response.iter_content(8 * 1024 * 1024):
+                    output.write(chunk)
+                    checksum.update(chunk)
+        if snapshot.get('checksum') and checksum.hexdigest() != snapshot['checksum'].lower():
+            raise RuntimeError('Snapshot checksum mismatch')
+        if snapshot.get('size') is not None and Path(local_file).stat().st_size != snapshot['size']:
+            raise RuntimeError('Snapshot file size mismatch')
+        if source.count(collection) != expected:
+            raise RuntimeError(f'{collection}: point count changed during export')
+        return expected
+    finally:
+        source.request('DELETE', snapshot_path, params={'wait': 'true'})
+
+
+def restore_snapshot(target, collection, local_file, expected):
+    """Restore a verified local snapshot to an absent collection."""
+    path = collection_path(collection)
+    command = ['curl', '--silent', '--show-error', '--fail-with-body', '--connect-timeout', '10',
+               '-X', 'POST', '-F', f'snapshot=@{local_file}',
+               target.url + path + '/snapshots/upload?priority=snapshot&wait=true']
+    config = None
+    if target.api_key:
+        command[1:1] = ['--config', '-']
+        config = 'header = ' + json.dumps('api-key: ' + target.api_key) + '\n'
+    response = subprocess.run(command, input=config, text=True, capture_output=True)
+    if response.returncode or json.loads(response.stdout).get('status') != 'ok':
+        raise RuntimeError(f'Snapshot restore failed: {response.stderr} {response.stdout[:1000]}')
+    actual = target.count(collection)
+    if actual != expected:
+        raise RuntimeError(f'{collection}: expected {expected}, restored {actual}')
+    return actual
+
+
+def create_collection_body(info):
+    config = info['config']
+    params = config['params']
+    body = {key: params[key] for key in ('vectors', 'sparse_vectors', 'on_disk_payload')
+            if params.get(key) is not None}
+    for key in ('hnsw_config', 'optimizer_config', 'wal_config', 'quantization_config'):
+        if config.get(key) is not None:
+            body['optimizers_config' if key == 'optimizer_config' else key] = config[key]
+    # Single-node target. Do not copy distributed cluster topology.
+    body.update(shard_number=1, replication_factor=1, write_consistency_factor=1)
+    return body
+
+
+def export_selected(client, collection, match, output, *, batch_size=64):
+    """Write selected points including their original IDs, payloads and vectors, in JSONL."""
+    import json
+    total = 0
+    # Read payloads first; retrieve vectors only for matching pages.
+    for page in scroll_pages(client, collection, vectors=False, limit=batch_size,
+                             payload=["path", "areas", "document_url"]):
+        ids = [p['id'] for p in page if match(p.get('payload') or {})]
+        if not ids:
+            continue
+        points = client.request('POST', collection_path(collection) + '/points', json={
+            'ids': ids, 'with_payload': True, 'with_vector': True})
+        if len(points) != len(ids) or {p['id'] for p in points} != set(ids):
+            raise RuntimeError('Quelle während des Exports geändert.')
+        for point in points:
+            if not match(point.get('payload') or {}) or point.get('vector') is None:
+                raise RuntimeError('Quelle während des Exports geändert oder Vektor fehlt.')
+            item = {key: point[key] for key in ('id', 'payload', 'vector')}
+            output.write(json.dumps(item, ensure_ascii=False, allow_nan=False) + '\n')
+            total += 1
+        print(f'[{timestamp()}] {total:,} Punkte exportiert', end='\r', flush=True)
+    return total
+
+
+def check_target_schema(target, collection, info):
+    """Alle relevanten Kompatibilitätsprüfungen vor dem Löschen durchführen."""
+    if collection in target.aliases():
+        raise ValueError(f'Zielname ist ein Alias: {collection}')
+    if collection not in target.collections():
+        return None
+    current = target.info(collection)
+    for key in ('vectors', 'sparse_vectors'):
+        if (current['config']['params'].get(key) or {}) != (info['config']['params'].get(key) or {}):
+            raise ValueError(f'Inkompatible {key}-Konfiguration in {collection}')
+    original = info.get('payload_schema', {})
+    existing = current.get('payload_schema', {})
+    for field in original.keys() & existing.keys():
+        if (original[field].get('params') or original[field]['data_type']) != (
+                existing[field].get('params') or existing[field]['data_type']):
+            raise ValueError(f'Inkompatibler Payload-Index: {field}')
+    return current
+
+
+def ensure_target_schema(target, collection, info, existing):
+    path = collection_path(collection)
+    if existing is None:
+        target.request('PUT', path, json=create_collection_body(info))
+    target_schema = (existing or {}).get('payload_schema', {})
+    for field, schema in info.get('payload_schema', {}).items():
+        if field not in target_schema:
+            target.request('PUT', path + '/index', params={'wait': 'true'},
+                           json={'field_name': field, 'field_schema': schema.get('params') or schema['data_type']})
+
+
+def selected_ids(client, collection, match, *, batch_size=512):
+    """IDs erst vollständig ermitteln, bevor Scope-Punkte gelöscht werden."""
+    for page in scroll_pages(client, collection, vectors=False, limit=batch_size,
+                             payload=["path", "areas", "document_url"]):
+        for point in page:
+            if match(point.get('payload') or {}):
+                yield point['id']
+
+
+def delete_selection(target, collection, ids, *, batch_size=512):
+    path = collection_path(collection) + '/points/delete'
+    for page in _batches(ids, batch_size):
+        target.request('POST', path, params={'wait': 'true'}, json={'points': page})
+
+
+def _batches(items, batch_size):
+    page = []
+    for item in items:
+        page.append(item)
+        if len(page) >= batch_size:
+            yield page
+            page = []
+    if page:
+        yield page
+
+
+def import_selected(target, collection, points, *, batch_size=64):
+    total = 0
+    path = collection_path(collection) + '/points'
+    for page in _batches(points, batch_size):
+        target.request('PUT', path, params={'wait': 'true'}, json={'points': page})
+        total += len(page)
+        print(f'[{timestamp()}] {total:,} Punkte importiert', end='\r', flush=True)
+    return total
 
 
 def export_preview(config, client, scope):
@@ -267,7 +425,7 @@ def _snapshot_preflight(client, manifest):
 
 def import_preview(config, client, archive):
     manifest = read_archive(config, archive)
-    _version(client, manifest['qdrant_version'])
+    _version(client, manifest)
     print('Archiv:', archive, '· Modus:', manifest['mode'], '· Scope:', manifest['scope'])
     if manifest['mode'] == 'snapshots':
         conflicts = _snapshot_preflight(client, manifest)
@@ -296,7 +454,7 @@ def import_archive(config, client, archive, *, confirm=False, batch_size=64):
     with tempfile.TemporaryDirectory(prefix='qdrant-import-', dir=archive.parent) as tmp:
         work = Path(tmp)
         manifest = read_archive(config, archive, work)
-        _version(client, manifest['qdrant_version'])
+        _version(client, manifest)
         if manifest['mode'] == 'snapshots':
             conflicts = _snapshot_preflight(client, manifest)
             if not shutil.which('curl'):
