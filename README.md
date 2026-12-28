@@ -135,7 +135,7 @@ Alle Instanzverzeichnisse müssen auf dem Ziel-Node liegen und für UID/GID `100
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace --set service.type=NodePort \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m 
     
-helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --wait
+helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --set service.type=NodePort --wait
 
 helm upgrade --install open-webui ./helm/open-webui -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 30m
     
@@ -152,7 +152,7 @@ helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.ya
 
 ### Auf dem GB10 (z.B. DGX Spark) Rechner
 
-Als Default Model wird **nvidia/Qwen4-35B-A3B-NVFP4** ein Mixture-of-Experts-Modell mit insgesamt 35 Milliarden Parametern verwendet. Die NVFP4-Quantisierung reduziert den Speicherbedarf. Es läuft auf **NodePort 30014** mit automatischem Tool-Calling, 262'144 Tokens Kontextlänge und bis zu 16 parallelen Anfragen.
+Als Default Model wird **nvidia/Qwen4-35B-A3B-NVFP4** ein Mixture-of-Experts-Modell mit insgesamt 35 Milliarden Parametern verwendet. Die NVFP4-Quantisierung reduziert den Speicherbedarf. Es läuft auf **NodePort 30014** mit automatischem Tool-Calling, 262'144 Tokens Kontextlänge und bis zu acht parallelen Sequenzen. Für geringeren Speicherverbrauch sind die Batch-Grösse auf 2048 Tokens und die Parallelität auf acht Sequenzen begrenzt. MTP und CUDA Graphs bleiben für den Durchsatz aktiviert, der FP8-KV-Cache bleibt bei 8 GiB. Thinking lässt sich für alle unterstützten Modellprofile in `helm/llm/values.yaml` mit `thinking: true` bzw. `false` oder über `--set thinking=true` bzw. `false` einstellen (Standard: aus). Dies gilt für Qwen3/3.5/3.6/4, Gemma 4, Nemotron 3 und Inkling 2 Mini. Inkling verwendet dafür die Reasoning-Stufe `medium` bzw. `none`. GPT-OSS bleibt unverändert, da es keine echte Aus-Stufe unterstützt. Der Helm-Wert gilt für den Server-Default im Betrieb (z. B. Open WebUI); Notebook- und Bilderkennungs-Aufrufe deaktivieren Thinking bei unterstützten Modellen weiterhin ausdrücklich.
 
 ```bash
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace \
@@ -182,7 +182,7 @@ helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace \
 kubectl -n vllm scale deployment "$MODEL_PROFILE" --replicas=0    
 ```
 
-**Nemotron-3-Nano-Omni-30B-A3B** ist ein multimodales Mixture-of-Experts-Modell von NVIDIA mit 30 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind. Es läuft auf **NodePort 30013** mit **aktiviertem Thinking**, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu acht parallelen Anfragen.
+**Nemotron-3-Nano-Omni-30B-A3B** ist ein multimodales Mixture-of-Experts-Modell von NVIDIA mit 30 Milliarden Parametern, von denen pro Token rund 3 Milliarden aktiv sind. Es läuft auf **NodePort 30013** mit über Helm steuerbarem Thinking, automatischem Tool-Calling, 32’768 Tokens Kontextlänge und bis zu acht parallelen Anfragen.
 
 ```bash
 MODEL_PROFILE=nemotron3

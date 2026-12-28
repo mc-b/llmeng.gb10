@@ -60,11 +60,17 @@ OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', 'EMPTY')
 OPEN_WEBUI_URL = _shared['openWebUIUrl']
 OPEN_WEBUI_API_KEY = os.getenv('OPEN_WEBUI_API_KEY', '')
 
-# Qwen-Optionen nur für das konfigurierte Qwen-Modell verwenden.
+# Notebook-/Bilderkennungs-Aufrufe deaktivieren Thinking unabhängig vom Helm-Default.
+_model_args = _model.get('args', [])
+_reasoning_parser = (_model_args[_model_args.index('--reasoning-parser') + 1]
+                     if '--reasoning-parser' in _model_args else None)
+_notebook_thinking = (
+    {'enable_thinking': False}
+    if _reasoning_parser in ('qwen3', 'qwen4', 'gemma4', 'nemotron_v3')
+    else {'reasoning_effort': 'none'} if _reasoning_parser == 'inkling' else {}
+)
 CHAT_TEMPLATE_KWARGS = json.loads(os.getenv(
-    'CHAT_TEMPLATE_KWARGS',
-    '{"enable_thinking": false}'
-    if LLM_PROFILE in ('qwen36', 'qwen4') else '{}'
+    'CHAT_TEMPLATE_KWARGS', json.dumps(_notebook_thinking)
 ))
 RAG_TOP_K = 6
 IMAGE_SOURCE_DIRS = ()

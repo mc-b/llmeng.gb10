@@ -20,7 +20,5 @@ args:
 - qwen3_coder
 - --reasoning-parser
 - nemotron_v3
-- --default-chat-template-kwargs
-- '{"enable_thinking": true}'
 service:
   nodePort: 30013

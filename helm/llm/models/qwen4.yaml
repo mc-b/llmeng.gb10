@@ -1,4 +1,5 @@
 model: nvidia/Qwen4-35B-A3B-NVFP4
+# Thinking-Default aus helm/llm/values.yaml (bzw. --set thinking=true).
 env:
   VLLM_USE_RUST_FRONTEND: '1'
 args:
@@ -10,9 +11,10 @@ args:
 - --max-model-len
 - '262144'
 - --max-num-seqs
-- '16'
+- '8'
 - --max-num-batched-tokens
-- '4096'
+- '2048'
+# 8 GiB beibehalten, damit lange Kontexte nicht am KV-Cache scheitern.
 - --kv-cache-memory-bytes
 - '8589934592'
 - --kv-cache-dtype
@@ -28,6 +30,7 @@ args:
 - qwen4
 - --reasoning-parser
 - qwen4
+# MTP und CUDA Graphs für den Durchsatz beibehalten (Standard: CUDA Graphs aktiv).
 - --speculative-config
 - '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
 service:

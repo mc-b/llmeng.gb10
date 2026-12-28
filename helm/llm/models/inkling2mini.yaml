@@ -20,7 +20,5 @@ args:
 - inkling
 - --reasoning-parser
 - inkling
-- --default-chat-template-kwargs
-- '{"reasoning_effort": "medium"}'
 service:
   nodePort: 30022

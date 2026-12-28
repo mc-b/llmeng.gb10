@@ -13,6 +13,9 @@ revision: ""
 args: []
 env: {}
 
+# Thinking für alle Modelle, welche das Ein-/Ausschalten unterstützen.
+thinking: false
+
 service:
   type: ClusterIP
   port: 8000

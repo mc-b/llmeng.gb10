@@ -24,8 +24,6 @@ args:
 - --enable-auto-tool-choice
 - --tool-call-parser
 - hermes
-- --default-chat-template-kwargs
-- '{"enable_thinking":true}'
 
 service:
   nodePort: 30018

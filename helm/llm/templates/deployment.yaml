@@ -4,6 +4,31 @@
 {{- $hfHub := printf "%s/vllm/huggingface/hub" $base -}}
 {{- $runtime := printf "%s/runtime/%s" $root .Release.Name -}}
 {{- if and .Values.lora.enabled (not .Values.lora.adapters) }}{{ fail "lora.enabled benötigt lora.adapters" }}{{ end -}}
+{{- if not (kindIs "bool" .Values.thinking) }}{{ fail "thinking muss true oder false sein" }}{{ end -}}
+{{- /* Bestehende Chat-Template-Optionen übernehmen, Thinking zentral setzen. */ -}}
+{{- $vllmArgs := list -}}
+{{- $chatKwargs := dict -}}
+{{- $parser := "" -}}
+{{- $skip := false -}}
+{{- range $i, $arg := .Values.args -}}
+  {{- if $skip -}}
+    {{- $skip = false -}}
+  {{- else if eq (toString $arg) "--default-chat-template-kwargs" -}}
+    {{- $chatKwargs = mustFromJson (toString (index $.Values.args (int (add1 $i)))) -}}
+    {{- if not (kindIs "map" $chatKwargs) }}{{ fail "default-chat-template-kwargs muss ein JSON-Objekt sein" }}{{ end -}}
+    {{- $skip = true -}}
+  {{- else -}}
+    {{- $vllmArgs = append $vllmArgs $arg -}}
+    {{- if eq (toString $arg) "--reasoning-parser" -}}
+      {{- $parser = toString (index $.Values.args (int (add1 $i))) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if has $parser (list "qwen3" "qwen4" "gemma4" "nemotron_v3") -}}
+  {{- $_ := set $chatKwargs "enable_thinking" .Values.thinking -}}
+{{- else if eq $parser "inkling" -}}
+  {{- $_ := set $chatKwargs "reasoning_effort" (ternary "medium" "none" .Values.thinking) -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -92,8 +117,12 @@ spec:
             - "--revision"
             - {{ . | quote }}
             {{- end }}
-            {{- range .Values.args }}
+            {{- range $vllmArgs }}
             - {{ . | toString | quote }}
+            {{- end }}
+            {{- if $chatKwargs }}
+            - "--default-chat-template-kwargs"
+            - {{ $chatKwargs | toJson | quote }}
             {{- end }}
             {{- if .Values.lora.enabled }}
             - "--enable-lora"

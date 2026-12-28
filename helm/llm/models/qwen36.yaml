@@ -27,6 +27,6 @@ args:
 - --reasoning-parser
 - qwen3
 - --default-chat-template-kwargs
-- '{"enable_thinking": false, "preserve_thinking": false}'
+- '{"preserve_thinking": false}'
 service:
   nodePort: 30016

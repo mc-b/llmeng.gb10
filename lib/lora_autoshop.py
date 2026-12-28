@@ -431,12 +431,18 @@ def deployment(run,exports):
                 args.extend([flag,value])
         if '--enforce-eager' not in args:
             args.append('--enforce-eager')
+    # NB 15 setzt seinen Thinking-Wert ausdrücklich, unabhängig vom Server-Default.
+    template=dict(run.opts.template)
+    thinking=template.pop('enable_thinking',False)
+    if not isinstance(thinking,bool):
+        raise ValueError('enable_thinking muss true oder false sein.')
     flag='--default-chat-template-kwargs'
     if flag in args:
-        args[args.index(flag)+1]=json.dumps(run.opts.template)
-    elif run.opts.template:
-        args.extend([flag,json.dumps(run.opts.template)])
-    command.extend(['--set-json','args='+json.dumps(args)])
+        args[args.index(flag)+1]=json.dumps(template)
+    elif template:
+        args.extend([flag,json.dumps(template)])
+    command.extend(['--set','thinking='+str(thinking).lower(),
+                    '--set-json','args='+json.dumps(args)])
     print(shlex.join(command))
     print('Open WebUI im selben Namespace', settings['LORA_API_URL'])
     print('Über Namespace-Grenzen im Cluster', f'http://{profile}-lora.{namespace}.svc.cluster.local:8000/v1')
