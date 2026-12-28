@@ -206,3 +206,30 @@ done
 In jedem Namespace sind die drei Releases `qdrant`, `open-webui` und `jupyterlab` vorhanden. Der gemeinsame Qwen4-Service bleibt ausserhalb der Benutzer-Namespaces bestehen. Chat über Open WebUI, Qdrant-Suche und ein Notebook in JupyterLab prüfen.
 
 Die benötigten CPU-, RAM- und gegebenenfalls GPU-Ressourcen steigen mit der Benutzerzahl; es werden jedoch keine separaten LLM-Modellgewichte je Benutzer geladen. Die getrennten Namespaces und Datenverzeichnisse sind für vertrauenswürdige Benutzer gedacht und ersetzen insbesondere bei privilegierten GPU-Containern keine harte Mandantentrennung.
+
+Am Ende von `MULTIUSER.md` ergänzen:
+
+Stimmt. Abgestimmt auf die aktuelle `MULTIUSER.md` müssen dieselben Variablen (`PREFIX`, `FIRST`, `LAST`) und dieselben drei Helm-Releases wie bei der Installation verwendet werden.
+
+## 6. Installation entfernen
+
+Die in Schritt 2 festgelegten Benutzerumgebungen wieder entfernen:
+
+```bash
+for N in $(seq "$FIRST" "$LAST"); do
+    NS="$PREFIX-$N"
+
+    echo "Entferne $NS"
+
+    helm uninstall jupyterlab open-webui qdrant \
+        -n "$NS" --ignore-not-found
+
+    kubectl delete ns "$NS" --ignore-not-found
+done
+```
+
+Um nur einzelne Benutzer zu entfernen, vorher `FIRST` und `LAST` entsprechend setzen.
+
+Die HostPath-Verzeichnisse, Benutzerdateien und lokal gespeicherten Qdrant-Schlüssel bleiben erhalten und können bei einer erneuten Installation wiederverwendet werden.
+
+**Das zentrale Qwen4-Deployment im Namespace&#x20;**`vllm`**&#x20;sowie der gemeinsame Hugging-Face-Modellcache bleiben unverändert.**
