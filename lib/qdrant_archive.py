@@ -6,10 +6,15 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import uuid
 from urllib.parse import quote
+
+if __name__ == '__main__':
+    # Projektinterne Module verwenden teilweise direkte Imports aus lib/.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kb_scope import matches_scope, resolve_scope
 from .qdrant_api import collection_path, scroll_pages, standalone, HTTP_TIMEOUT
@@ -494,3 +499,49 @@ def import_archive(config, client, archive, *, confirm=False, batch_size=64):
             raise RuntimeError('Punktzahl stimmt nach Import nicht; keine parallelen Schreibzugriffe zulassen.')
         print(f'\nImport fertig: {len(ids):,} Scope-Punkte gelöscht, {copied:,} importiert und geprüft.')
         return copied
+
+
+def main(argv=None):
+    """CLI für den Qdrant-Transfer ohne JupyterLab oder Kubernetes-Zugriff."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description='Qdrant-Archive (.tgz) exportieren und importieren.',
+        epilog='Import ersetzt die im Archiv enthaltenen Collections bzw. Scopes.')
+    commands = parser.add_subparsers(dest='command', required=True)
+
+    for command, help_text in (
+        ('import', 'Archiv importieren und vorhandene Archiv-Scopes/Collections ersetzen'),
+        ('export', 'Archiv exportieren (ohne Scope: alle Collections)'),
+    ):
+        sub = commands.add_parser(command, help=help_text, description=help_text)
+        sub.add_argument('archive', type=Path, help='Pfad zur lokalen TGZ-Datei')
+        sub.add_argument('--url', help='Qdrant-HTTP-URL (Standard: Projektkonfiguration)')
+        if command == 'export':
+            sub.add_argument('--scope', nargs='+', metavar='SCOPE',
+                             help='Ein oder mehrere physische Pfade oder topics/<name>')
+
+    args = parser.parse_args(argv)
+
+    from .qdrant_api import Qdrant
+    from .rag_core import load_config
+
+    config = load_config()
+    client = Qdrant(args.url or config.QDRANT_URL, config.QDRANT_API_KEY)
+    archive = args.archive.expanduser().resolve()
+
+    print('Qdrant:', client.url, flush=True)
+    print('Archiv:', archive, flush=True)
+
+    if args.command == 'import':
+        import_archive(config, client, archive, confirm=True,
+                       batch_size=config.UPSERT_BATCH_SIZE)
+    else:
+        scope = args.scope[0] if args.scope and len(args.scope) == 1 else args.scope
+        export_archive(config, client, scope, archive,
+                       batch_size=config.UPSERT_BATCH_SIZE)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
