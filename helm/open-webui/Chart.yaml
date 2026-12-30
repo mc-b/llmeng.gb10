@@ -3,7 +3,7 @@ name: open-webui-kb
 description: Open WebUI mit Qdrant, MCP, LoRA und thematischen Prompts
 
 type: application
-version: 2.0.0
-appVersion: "2.0.0"
+version: 3.0.0
+appVersion: "main"
 
 

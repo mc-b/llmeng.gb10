@@ -3,6 +3,13 @@
 
 # Knowledge Base – LLM Engineering
 
+> [!WARNING]
+> Die Verwendung dieser Software erfolgt auf eigene Verantwortung. Der Autor übernimmt keine Haftung für Schäden oder Kosten, die durch die Installation oder Verwendung der Software entstehen.
+>
+> Ab Version 3 kann Open Terminal über Open WebUI Befehle und Code direkt ausführen. Dabei können Daten und Systeme im Rahmen der verfügbaren Zugriffsrechte verändert oder gelöscht werden. 
+>
+> Bei der Nutzung von Cloud-Diensten können zudem unkalkulierbare Kosten entstehen.
+
 ## Funktionen
 
 **Das eigene Wissen nutzbar machen:** Binde Git-Repositories und Webseiten ein und mache deine Projektunterlagen an einem Ort durchsuchbar.
@@ -39,6 +46,7 @@
 * **JupyterLab** bereitet Dokumente, Quellcode und Bilder auf.
 * **Qdrant** indexiert die erzeugten Parquet-Dateien.
 * **Open WebUI** greift über RAG und MCP auf die Knowledge Base zu und liefert Dateien über einen eigenen Webserver aus.
+* **Open Terminal** stellt den Open-WebUI-Modellen einen persistenten Arbeitsbereich mit Shell und schreibgeschütztem Zugriff auf die KB-Dateien zur Verfügung.
 * **LoRA** nutzt Fachfragen aus Open WebUI und RAG-Antworten für das Modelltraining.
 
 ## Architektur
@@ -114,7 +122,8 @@ sudo install -d -o 1000 -g 1000 \
     "$DATA_ROOT"/{kb,kb-output,jupyterlab,runtime,open-webui} \
     "$DATA_ROOT"/kb-output/{qdrant,qdrant/storage,lora,images} \
     "$HF_CACHE" "$HF_CACHE/hub" \
-    "$DATA_ROOT"/open-webui/{open-webui,open-webui/data,open-webui/cache}
+    "$DATA_ROOT"/open-webui/{open-webui,open-webui/data,open-webui/cache} \
+    "$DATA_ROOT"/open-terminal/workspace
     
 sudo rsync -a --checksum --chown=1000:1000 \
     --exclude='__pycache__/' \
@@ -137,16 +146,48 @@ helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace --
     
 helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --set service.type=NodePort --wait
 
+helm upgrade --install open-terminal ./helm/open-terminal -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 20m
+
 helm upgrade --install open-webui ./helm/open-webui -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 30m
     
 helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 120m
 ```
 
-* Übergib `-f config/config.yaml` bei jedem Helm-Befehl und zusätzlich `-f config/sources.yaml` bei JupyterLab und Open WebUI für die externen Read-only-Mounts.
-* Externe Verzeichnisse lassen sich mit `include` und relativen Linkpfaden in bestehende Repository-Strukturen einordnen. Beide Charts und Notebook 01 verwenden dieselbe `sources.yaml`; siehe [Konfiguration](CONFIGURATION.md#lokale-daten-fachquellen-und-pdf-bilder).
+* Übergib `-f config/config.yaml` bei jedem Helm-Befehl und zusätzlich `-f config/sources.yaml` bei JupyterLab, Open Terminal und Open WebUI für die externen Read-only-Mounts.
+* Externe Verzeichnisse lassen sich mit `include` und relativen Linkpfaden in bestehende Repository-Strukturen einordnen. Die Charts und Notebook 01 verwenden dieselbe `sources.yaml`; siehe [Konfiguration](CONFIGURATION.md#lokale-daten-fachquellen-und-pdf-bilder).
 * `global.root` ist der Basispfad. Der Namespace wird angehängt; der Projektcode liegt darunter in `project/`.
 * JupyterLab und Open WebUI nutzen standardmässig NodePorts, alle anderen Dienste ClusterIP. Modelle lassen sich bei Bedarf per `--set service.type=NodePort` freischalten.
 * Ingress und API-Keys sind in den Charts konfigurierbar.
+
+Open Terminal wird vor Open WebUI installiert. Sein Helm-Chart erzeugt den API-Key automatisch im Secret `open-terminal-credentials` und behält ihn bei Upgrades bei; `auth.apiKey` erlaubt einen eigenen Wert. Der Open-WebUI-Bootstrap liest das Secret und richtet die Machine automatisch ein. Bei abweichendem Terminal-Release-Namen müssen `terminal.url` und `terminal.secretName` in den Open-WebUI-Werten entsprechend angepasst werden. Die Profile 01–03 verwenden die Machine standardmässig und nutzen natives Function Calling; Profil 02 behält RAG, Profil 03 MCP. Änderungen der Machine-Berechtigungen bleiben bei Bootstrap-Läufen erhalten.
+
+### Software in Open Terminal
+
+Zusätzliche Software wird im Chart unter `helm/open-terminal/files/` eingetragen:
+
+- `packages.txt`: Debian-Pakete, eines pro Zeile.
+- `requirements.txt`: Python-Pakete im pip-Requirements-Format, beispielsweise `huggingface_hub[cli]>=1,<2` für das Kommando `hf`.
+- `npm-packages.txt`: npm-Pakete, eines pro Zeile.
+- `install-extra.sh`: beliebige Installationsbefehle, beispielsweise `curl ... | bash -`. Die Datei enthält auskommentierte Beispiele für die Lerncloud-Skripte.
+
+Leere Zeilen und Kommentarzeilen mit `#` sind erlaubt. Nach einer Änderung Open Terminal aktualisieren:
+
+```bash
+helm upgrade --install open-terminal ./helm/open-terminal -n "$NS" \
+    -f config/config.yaml -f config/sources.yaml --wait --timeout 30m
+```
+
+Helm startet den Pod bei geänderten Listen neu. Die Installation erfolgt beim Start und benötigt Zugang zu den Paketquellen. Python-Pakete landen in einer eigenen persistenten Umgebung unter `/home/user/.local/open-terminal-venv`; npm-Pakete unter `/home/user/.local`. Das Entfernen eines Listeneintrags deinstalliert bereits installierte Python- oder npm-Pakete nicht automatisch. Debian-Pakete werden bei jedem neuen Container aus der Liste installiert. Bei umfangreicher Installation kann `startupProbe.failureThreshold` angepasst werden.
+
+`install-extra.sh` wird bei jedem Pod-Start nach den Paketlisten ausgeführt. Für Skripte, die Root benötigen, kann wie im Beispiel `sudo bash -` verwendet werden. Ein fehlgeschlagener Befehl bricht den Start ab; die Ausgabe steht im Pod-Log. Bei heruntergeladenen Skripten bestimmt deren aktueller Inhalt, welche Versionen installiert werden. Das Lerncloud-Skript `k8stools.sh` verwendet unter anderem `snap`, was im Container möglicherweise nicht zur Verfügung steht; `cloud-cli.sh` benötigt Root und behandelt einige Installationsfehler selbst als Warnung. Die Skripte auf Eignung und Ergebnis im Container prüfen. Ein installiertes `kubectl` benötigt für Clusterzugriff zusätzlich eine kubeconfig und passende Rechte; der Terminal-Pod erhält standardmässig keinen Service-Account-Token.
+
+Nach dem Upgrade können im Terminal `hf --help` und, falls aktiviert, `kubectl version --client` geprüft werden.
+
+Der Workspace liegt unter `<global.root>/<namespace>/open-terminal/workspace` und ist im Terminal als `/home/user` beschreibbar. `<global.root>/<namespace>/kb` und `kb-output/images` sind schreibgeschützt unter `/kb-files/kb` und `/kb-files/kb-output/images` eingebunden. Die in `sources.yaml` konfigurierten externen Quellen werden ebenfalls schreibgeschützt an ihren absoluten Pfaden eingebunden, damit KB-Symlinks funktionieren. Alle Verzeichnisse müssen auf dem gewählten Node existieren und für UID 1000 lesbar sein. Bei mehreren Nodes `nodeSelector` im Terminal-Chart setzen; HostPath ist node-lokal.
+
+Wer Zugriff auf die Machine erhält, kann alle dort für den Terminal-Benutzer lesbaren KB-Dateien lesen, auch nicht indexierte Dateien. Der direkte Terminalzugriff prüft keine einzelnen KB-Dateiberechtigungen von Open WebUI. Die Machine-Freigabe kann unter Settings → Integrations → Machines eingeschränkt werden.
+
+Im Chat zeigen der Dateien-Tab und darunter **Sessions** die Dateien und laufenden Befehle; über das Plus in der Tab-Leiste lassen sich Dateien oder ein Terminal öffnen. UI-Funktionen hängen von der verwendeten Open-WebUI- und Open-Terminal-Version ab. Ein bestehender Chat kann eine eigene Machine-Auswahl behalten; für die Standardauswahl einen neuen Chat öffnen.
 
 ## Verteilte Installation (GB10 nur LLM, Rest z.B. auf Terra Mini PC)
 
@@ -215,6 +256,7 @@ Als User `ubuntu`:
 | Qdrant | `http://qdrant:6333` (intern), (extern: NodePort 30033) |
 | Qwen3.6 | `http://qwen4:8000/v1` (intern), (extern: NodePort 30016) |
 | MCP | `http://open-webui-mcp:8000/mcp` (intern) |
+| Open Terminal | `http://open-terminal:8000` (intern) |
 
 **Status und Zugangsdaten abfragen:**
 
@@ -253,6 +295,7 @@ ${DATA_ROOT}/                  Instanz (Host und JupyterLab)
   jupyterlab/                  Persistentes Jupyter-Home
   open-webui/<release>/data/   Open-WebUI-Datenbank
   open-webui/<release>/cache/  MCP-Cache
+  open-terminal/workspace/     Persistenter Terminal-Workspace
 
 <global.root>/vllm/huggingface/hub/   Gemeinsamer Hugging-Face-Modellcache
 ```
@@ -299,7 +342,7 @@ Umgebung
 ```bash
 NS=llmeng
 helm list -n "$NS"
-helm uninstall jupyterlab open-webui qdrant -n "$NS"
+helm uninstall jupyterlab open-webui open-terminal qdrant -n "$NS"
 kubectl delete ns "$NS"
 ```
 

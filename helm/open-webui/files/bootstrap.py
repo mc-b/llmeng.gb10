@@ -302,7 +302,30 @@ def test_mcp():
 
     return True
 
-def profile(mid, name, actual, prompt, kb=None, tools=None, fc='legacy'):
+
+def provision_terminal():
+    path = '/api/v1/configs/machines'
+    machine_id = os.environ['TERMINAL_MACHINE_ID']
+    connections = api(path)['MACHINE_CONNECTIONS']
+    matches = [c for c in connections if c.get('id') == machine_id]
+    if len(matches) > 1:
+        raise RuntimeError('Mehrere Machines mit derselben ID')
+    machine = dict(matches[0]) if matches else {}
+    config = dict(machine.get('config') or {})
+    if not matches:
+        config['access_grants'] = [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}]
+        config['chat_uploads'] = 'filesystem'
+    machine.update({'id': machine_id, 'name': 'Open Terminal',
+                    'url': os.environ['TERMINAL_URL'],
+                    'key': os.environ['OPEN_TERMINAL_API_KEY'],
+                    'auth_type': 'bearer', 'enabled': True, 'config': config})
+    connections = [c for c in connections if c.get('id') != machine_id]
+    connections.append(machine)
+    api(path, 'POST', {'MACHINE_CONNECTIONS': connections})
+    return True
+
+
+def profile(mid, name, actual, prompt, kb=None, tools=None, fc='legacy', builtin_tools=False, machine_id=None):
     existing = {x['id']: x for x in records('/api/v1/models/all')}
     # Eine bereits gespeicherte KB-Verknüpfung bei einem temporären
     # Provisionierungsfehler nicht entfernen.
@@ -310,9 +333,11 @@ def profile(mid, name, actual, prompt, kb=None, tools=None, fc='legacy'):
         kb = (existing[mid].get('meta') or {}).get('knowledge')
     form = {'id':mid, 'name':name, 'base_model_id':actual, 'is_active':True,
             'meta':{'description':f'{name} | {actual}', 'knowledge':kb or [], 'toolIds':tools or [],
-                    'capabilities':{'builtin_tools':False,'web_search':False,'code_interpreter':False,'file_upload':False,'citations':True},
+                    'capabilities':{'builtin_tools':builtin_tools,'machine':bool(machine_id),'web_search':False,'code_interpreter':False,'file_upload':builtin_tools,'citations':True},
                     'tags':[{'name':'KB Ausbildung'}]},
             'params':{'system':prompt,'temperature':0.1,'function_calling':fc}, 'access_grants':existing[mid]['access_grants'] if mid in existing else PUBLIC}
+    if machine_id:
+        form['meta']['machineId'] = machine_id
     api('/api/v1/models/model/update' if mid in existing else '/api/v1/models/create', 'POST', form)
     print(f'{name}: {actual}', flush=True)
     return mid
@@ -371,6 +396,7 @@ def main():
         base_model, adapters = configured_models()
         print(f'[INFO] Konfiguriertes Basismodell: {base_model}', flush=True)
     step('vLLM connection', provision_connection)
+    step('Open Terminal machine', provision_terminal)
     try:
         has_data = wait_for('Qdrant', qdrant_has_data)
     except Exception as exc:
@@ -401,10 +427,21 @@ def main():
         if mid:
             model_ids.append(mid)
     if base_model:
-        add('kb-base', '01 – Base LLM', base_model, standard)
-        add('kb-qdrant','02 – Base + Qdrant (RAG)',base_model,knowledge,
-            kb=[{'id':kid,'name':'KB','type':'collection'}] if kid else None)
-        add('kb-mcp','03 – Base + MCP',base_model,mcp,tools=['server:mcp:kb'],fc='native')
+        terminal = (' Für KB-Dateien nutze die aus der Suche zurückgegebenen Pfade unter '
+                    '/kb-files/kb/ und /kb-files/kb-output/images/ direkt im Terminal. '
+                    'Entferne URL-Kodierung, Query-Parameter und Seitenfragmente, bevor du '
+                    'einen URL-Pfad als Dateipfad öffnest. Prüfe, ob die Dateien lesbar sind. '
+                    'Erstelle Ergebnisse im beschreibbaren Verzeichnis /home/user. '
+                    'Melde fehlende Bilder ausdrücklich und behaupte nicht, ein PDF enthalte '
+                    'Bilder, wenn diese nicht eingefügt wurden.')
+        machine = os.environ['TERMINAL_MACHINE_ID']
+        add('kb-base', '01 – Base LLM', base_model, standard + terminal,
+            fc='native', builtin_tools=True, machine_id=machine)
+        add('kb-qdrant','02 – Base + Qdrant (RAG)',base_model,knowledge + terminal,
+            kb=[{'id':kid,'name':'KB','type':'collection'}] if kid else None,
+            fc='native', builtin_tools=True, machine_id=machine)
+        add('kb-mcp','03 – Base + MCP',base_model,mcp + terminal,
+            tools=['server:mcp:kb'], fc='native', builtin_tools=True, machine_id=machine)
         for i,e in enumerate((1,5,10,20),4):
             if e in adapters:
                 add(f'kb-lora-{e:02d}',f'{i:02d} – LoRA {e} Epoche'+('n' if e != 1 else ''),adapters[e],standard)

@@ -1,0 +1,3 @@
+Open Terminal: http://{{ .Release.Name }}:8000 (nur im Cluster)
+Die Open-WebUI-Machine wird vom Open-WebUI-Bootstrap eingerichtet.
+Installation und Betrieb: README.md im Projektverzeichnis.

@@ -2,6 +2,7 @@
 {{- $root := printf "%s/%s" $base .Release.Namespace -}}
 {{- $hfHub := printf "%s/vllm/huggingface/hub" $base -}}
 {{- $project := printf "%s/project" $root -}}
+{{- $terminalWorkspace := default (printf "%s/open-terminal/workspace" $root) .Values.openTerminal.workspaceHostPath -}}
 {{- $external := include "kb.externalSources" . | fromJson -}}
 {{- $targets := values $external | uniq | sortAlpha -}}
 apiVersion: apps/v1
@@ -115,6 +116,8 @@ spec:
               mountPath: {{ printf "%s/kb-output" $root | quote }}
             - name: home
               mountPath: /home/jovyan
+            - name: terminal-workspace
+              mountPath: {{ printf "%s/open-terminal/workspace" $root | quote }}
             - name: hf-cache
               mountPath: {{ $hfHub | quote }}
             {{- range $i, $target := $targets }}
@@ -126,6 +129,10 @@ spec:
         - name: startup
           configMap:
             name: {{ .Release.Name }}-startup
+        - name: terminal-workspace
+          hostPath:
+            path: {{ $terminalWorkspace | quote }}
+            type: Directory
         {{- range $name, $path := dict "project" $project "kb" (printf "%s/kb" $root) "output" (printf "%s/kb-output" $root) "home" (printf "%s/jupyterlab" $root) "hf-cache" $hfHub }}
         - name: {{ $name }}
           hostPath:

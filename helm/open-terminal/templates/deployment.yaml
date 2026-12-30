@@ -1,0 +1,104 @@
+{{- $root := required "config/config.yaml: global.root fehlt" .Values.global.root -}}
+{{- $workspace := default (printf "%s/%s/open-terminal/workspace" (trimSuffix "/" $root) .Release.Namespace) .Values.storage.hostPath -}}
+{{- $external := include "kb.externalSources" . | fromJson -}}
+{{- $targets := values $external | uniq | sortAlpha -}}
+{{- range $target := $targets -}}
+{{- range $reserved := list "/home/user" "/kb-files" "/proc" "/sys" "/dev" -}}
+{{- if or (eq $target $reserved) (hasPrefix (printf "%s/" $reserved) $target) (hasPrefix (printf "%s/" $target) $reserved) -}}
+{{- fail (printf "Externe Quelle %s überschneidet sich mit reserviertem Mount %s" $target $reserved) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: open-terminal
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: open-terminal
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/values: {{ toJson .Values | sha256sum | quote }}
+        checksum/setup: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: open-terminal
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/bin/tini", "--", "/bin/bash", "/opt/open-terminal-setup/startup.sh"]
+          env:
+            - name: OPEN_TERMINAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-credentials" .Release.Name | quote }}
+                  key: OPEN_TERMINAL_API_KEY
+          ports:
+            - name: http
+              containerPort: 8000
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: {{ .Values.startupProbe.failureThreshold }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: setup
+              mountPath: /opt/open-terminal-setup
+              readOnly: true
+            - name: workspace
+              mountPath: /home/user
+            - name: kb
+              mountPath: /kb-files/kb
+              readOnly: true
+            - name: kb-images
+              mountPath: /kb-files/kb-output/images
+              readOnly: true
+            {{- range $i, $target := $targets }}
+            - name: external-{{ $i }}
+              mountPath: {{ $target | quote }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: setup
+          configMap:
+            name: {{ .Release.Name }}-setup
+        - name: workspace
+          hostPath:
+            path: {{ $workspace | quote }}
+            type: Directory
+        - name: kb
+          hostPath:
+            path: {{ printf "%s/%s/kb" (trimSuffix "/" $root) .Release.Namespace | quote }}
+            type: Directory
+        - name: kb-images
+          hostPath:
+            path: {{ printf "%s/%s/kb-output/images" (trimSuffix "/" $root) .Release.Namespace | quote }}
+            type: Directory
+        {{- range $i, $target := $targets }}
+        - name: external-{{ $i }}
+          hostPath:
+            path: {{ $target | quote }}
+            type: Directory
+        {{- end }}

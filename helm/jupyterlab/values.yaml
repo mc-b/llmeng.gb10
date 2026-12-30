@@ -1,5 +1,8 @@
 global: {} # gemeinsame Werte: -f config/config.yaml
 
+openTerminal:
+  workspaceHostPath: "" # leer = <global.root>/<namespace>/open-terminal/workspace
+
 image: quay.io/jupyter/scipy-notebook:2026-07-28
 imagePullPolicy: IfNotPresent
 service:

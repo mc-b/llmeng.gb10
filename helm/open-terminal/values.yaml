@@ -1,0 +1,16 @@
+global: {} # -f config/config.yaml
+image:
+  repository: ghcr.io/open-webui/open-terminal
+  tag: "0.14.0"
+  pullPolicy: IfNotPresent
+auth:
+  apiKey: "" # leer = bei Installation generieren, bei Upgrade beibehalten
+startupProbe:
+  failureThreshold: 180 # Paketinstallation kann den Start verlängern
+storage:
+  # Das Verzeichnis muss auf dem gewählten Node bestehen und UID 1000 gehören.
+  hostPath: "" # leer = <global.root>/<namespace>/open-terminal/workspace
+nodeSelector: {} # bei mehreren Nodes den Node mit dem Workspace auswählen
+resources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {cpu: "4", memory: 4Gi}

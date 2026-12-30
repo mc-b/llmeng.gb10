@@ -1,0 +1,4 @@
+# Python-Pakete für die Terminal-Umgebung, z. B.:
+# reportlab
+# pillow
+# huggingface_hub[cli]>=1,<2

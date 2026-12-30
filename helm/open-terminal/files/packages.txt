@@ -1,0 +1,3 @@
+# Ein Debian-Paket pro Zeile, z. B.:
+# poppler-utils
+# tesseract-ocr
