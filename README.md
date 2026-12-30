@@ -144,7 +144,7 @@ Alle Instanzverzeichnisse müssen auf dem Ziel-Node liegen und für UID/GID `100
 helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace --set service.type=NodePort \
     -f config/config.yaml -f "helm/llm/models/${MODEL_PROFILE}.yaml" --wait --timeout 130m 
     
-helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --set service.type=NodePort --wait
+helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --wait
 
 helm upgrade --install open-terminal ./helm/open-terminal -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 20m
 
