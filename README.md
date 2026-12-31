@@ -49,28 +49,34 @@
 * **Open Terminal** stellt den Open-WebUI-Modellen einen persistenten Arbeitsbereich mit Shell und schreibgeschütztem Zugriff auf die KB-Dateien zur Verfügung.
 * **LoRA** nutzt Fachfragen aus Open WebUI und RAG-Antworten für das Modelltraining.
 
-## Architektur
+## KB-Architektur: Datenverarbeitung, RAG und LoRA
 
 ```mermaid
 flowchart TD
     A["Git-Repositories und Websites kb/"] --> B["01-extract"]
     B --> C["Parquet kb-output/rag/chunks"]
-    C --> D["02-rag / Qdrant"]
-
-    E["Open WebUI / RAG und MCP"] -->|Abfrage| D
+    C --> D["02-rag"]
+    D --> Q["Qdrant"]
+    E["Open WebUI / RAG und MCP"] -->|Abfrage| Q
     A --> E
-
     A --> F["Markdown-Fragen"]
     F --> G["JSON / Open WebUI"]
     G --> E
-
     F --> H["03-lora / Dataset"]
-    D --> H
-
+    Q --> H
     H --> I["LoRA-Training / Adapter"]
     I --> J["vLLM / LLM"]
-
     E <-->|OpenAI API| J
+    E <-->|Befehle und Ergebnisse| K["Open Terminal"]
+    K -->|Dateizugriff| A
+    K -->|kubectl| L["Kubernetes"]
+
+    classDef daten fill:#fef08a,stroke:#a16207,stroke-width:2px,color:#422006
+    classDef prozess fill:#2563eb,stroke:#1e3a8a,stroke-width:3px,color:#ffffff
+    classDef modell fill:#7e22ce,stroke:#581c87,stroke-width:3px,color:#ffffff
+    class A,C,F,G daten
+    class B,D,H prozess
+    class I,J model
 ```
 
 Alle Helm-Releases einer Instanz laufen im selben Kubernetes-Namespace. Der Namespace legt automatisch die HostPath-Verzeichnisse fest (z. B. `/data/llmeng`). Hugging Face speichert Modelle zentral unter `<global.root>/vllm/huggingface/hub/`.
