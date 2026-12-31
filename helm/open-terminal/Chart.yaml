@@ -3,4 +3,4 @@ name: open-terminal
 description: Persistenter Open Terminal Workspace für Open WebUI
 type: application
 version: 3.0.0
-appVersion: "0.14.0"
+appVersion: "0.19.3"

@@ -1,7 +1,7 @@
 global: {} # -f config/config.yaml
 image:
   repository: ghcr.io/open-webui/open-terminal
-  tag: "0.14.0"
+  tag: "0.19.3"
   pullPolicy: IfNotPresent
 auth:
   apiKey: "" # leer = bei Installation generieren, bei Upgrade beibehalten
