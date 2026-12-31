@@ -1,11 +1,9 @@
 ---
-command: /ot-fallbeispiel-mars-ag-teil-1
+command: /ot-wir-fallbeispiel-mars-ag-teil-1
 name: 'Open Terminal - Fallbeispiel Mars AG, Teil 1'
 type: action
 scope: ebcl
 ---
-**Prompt:**
-
 Löse das folgende Fallbeispiel zur Bilanz und Erfolgsrechnung der Mars AG. Zeige die Rechenwege und stelle die Ergebnisse übersichtlich in Tabellen dar.
 
 Die Mars AG stellt Produkte zur Stromerzeugung aus Sonnenenergie her. Trotz eines Rekordgewinns zahlt sie keine Dividende aus. Der Vorstand begründet dies mit einer gesunkenen Bonität, stärkerem Wettbewerb und geplanten Investitionen. Produkt C erzielt wegen gestiegener Rohstoffpreise einen negativen Deckungsbeitrag. Der Aktienkurs ist nach Bekanntgabe von EUR 30 auf EUR 18 gefallen.

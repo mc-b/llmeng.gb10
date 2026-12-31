@@ -1,10 +1,9 @@
 ---
-command: /ot-kostenrechnung_ebcl
+command: /ot-wir-kostenrechnung_ebcl
 name: 'Open Terminal - Kostenrechnung - Quelle EBCL'
 type: action
 scope: ebcl
 ---
-
 Erstelle eine nachvollziehbare Kostenrechnung für die monatliche Tablet-Produktion der Firma Pear und stelle die Ergebnisse grafisch dar.
 
 **Ausgangslage**

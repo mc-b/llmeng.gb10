@@ -1,5 +1,5 @@
 ---
-command: /ot-fallbeispiel-mars-ag-teil-2
+command: /ot-wir-fallbeispiel-mars-ag-teil-2
 name: 'Open Terminal - Fallbeispiel Mars AG, Teil 2'
 type: action
 scope: ebcl
