@@ -45,6 +45,8 @@ metadata:
 data:
   bootstrap.py: |-
 {{ .Files.Get "files/bootstrap.py" | indent 4 }}
+  skills_import.py: |-
+{{ .Files.Get "files/skills_import.py" | indent 4 }}
   sync-admin.py: |-
 {{ .Files.Get "files/sync-admin.py" | indent 4 }}
   server.py: |-

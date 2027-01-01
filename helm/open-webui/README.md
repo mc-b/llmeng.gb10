@@ -26,3 +26,29 @@ Offline-Regressionsprüfungen vom Projekt-Checkout aus:
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+# Workspace Skills
+
+Das Projekt enthält 26 Skills unter `skills/<gruppe>/<name>/SKILL.md`. Der Bootstrap-Job
+importiert sie beim Installieren und Aktualisieren über die Skills-API nach
+Workspace → Skills. Dazu muss das Projekt mit dem Verzeichnis `skills/` unter
+`<global.root>/<namespace>/project/` verfügbar sein. Neue Skills sind für alle Benutzer lesbar. Bei bestehenden
+verwalteten Skills bleiben Berechtigungen und Aktivierungszustand erhalten.
+Gleichnamige Skills ohne die Kennzeichnung im Inhalt werden nicht überschrieben.
+Änderungen an verwalteten Skills in WebUI werden beim nächsten abweichenden
+Import durch die Version im Projekt ersetzt. Entfernte Dateien löschen keine
+Skills in WebUI.
+
+Die ersten drei Modellprofile verwenden Native Function Calling, Builtin Tools
+und die Skills-Kategorie. Je nach Modell und Open-WebUI-Version kann ein Skill
+mit `$` ausgewählt oder automatisch geladen werden. Die LoRA-Profile werden
+nicht für automatische Skills konfiguriert. Workspace-Skills sind dennoch für
+berechtigte Benutzer sichtbar und können auch bei anderen Modellen manuell
+ausgewählt werden. MCP-abhängige Arbeitsabläufe benötigen die MCP-Verbindung,
+Datei- und Berechnungsaufgaben eine funktionierende Open-Terminal-Machine und
+gegebenenfalls passende Programme und Python-Pakete.
+
+Das Chart verwendet ein variables `main`-Image. Die installierte Open-WebUI-Version
+muss die Skills-API und die Skills-Kategorie der Builtin Tools unterstützen.
+Bei API-Fehlern meldet der Bootstrap-Job den Schritt als fehlgeschlagen. Nach
+Behebung kann der Bootstrap über ein Helm-Upgrade erneut ausgeführt werden.
+

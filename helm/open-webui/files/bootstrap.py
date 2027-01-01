@@ -338,6 +338,8 @@ def profile(mid, name, actual, prompt, kb=None, tools=None, fc='legacy', builtin
             'params':{'system':prompt,'temperature':0.1,'function_calling':fc}, 'access_grants':existing[mid]['access_grants'] if mid in existing else PUBLIC}
     if machine_id:
         form['meta']['machineId'] = machine_id
+    if builtin_tools:
+        form['meta']['builtinTools'] = {'skills': True}
     api('/api/v1/models/model/update' if mid in existing else '/api/v1/models/create', 'POST', form)
     print(f'{name}: {actual}', flush=True)
     return mid
@@ -350,6 +352,14 @@ def provision_prompts():
     client = SimpleNamespace(call=api, list=lambda: api('/api/v1/prompts/'))
     counts = import_project_prompts(project_root, api=client)
     print(f'Prompts: {counts["created"]} erstellt, {counts["updated"]} aktualisiert, '
+          f'{counts["unchanged"]} unverändert.', flush=True)
+    return counts
+
+
+def provision_skills():
+    from skills_import import import_skills
+    counts = import_skills(Path(os.environ['PROJECT_ROOT']) / 'skills', api)
+    print(f'Skills: {counts["created"]} erstellt, {counts["updated"]} aktualisiert, '
           f'{counts["unchanged"]} unverändert.', flush=True)
     return counts
 
@@ -387,6 +397,7 @@ def main():
     print('[OK] Administrator login', flush=True)
     if os.getenv('PROMPTS_PROJECT_ROOT'):
         step('Project prompts', provision_prompts)
+    step('Project skills', provision_skills)
     live_models = True
     try:
         base_model, adapters = models_from_vllm()
