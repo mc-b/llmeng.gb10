@@ -134,7 +134,7 @@ sudo install -d -o 1000 -g 1000 \
 sudo rsync -a --checksum --chown=1000:1000 \
     --exclude='__pycache__/' \
     --exclude='.ipynb_checkpoints/' \
-    notebooks lib config prompts \
+    notebooks lib config prompts skills \
     "${PROJECT_ROOT:?PROJECT_ROOT is missing}/"
 
 sudo rsync -aR --checksum --chown=1000:1000 \

@@ -1,15 +1,18 @@
 # Open Terminal
 
-Dieses Chart stellt Open Terminal als separaten Pod mit internem ClusterIP-Service bereit. Die Verbindung erfolgt über die Machines-Integration von Open WebUI. Der Workspace ist persistent. Die KB-Quellen und generierten Bilder sind im Terminal schreibgeschützt eingebunden. Der Pod benötigt keine GPU und keinen Kubernetes-Service-Account-Token.
+Dieses Chart stellt Open Terminal als separaten Pod mit internem ClusterIP-Service bereit. Die Verbindung erfolgt über die Machines-Integration von Open WebUI. Der Workspace ist persistent. Projekt, KB-Quellen und KB-Output sind im Terminal schreibgeschützt eingebunden. Der Pod benötigt keine GPU und keinen Kubernetes-Service-Account-Token.
 
 ## Zugriff auf KB-Dateien
 
 | Im Terminal | Verzeichnis auf dem Node bei `global.root: /data`, Namespace `llmeng` |
 |---|---|
 | `/kb-files/kb` | `/data/llmeng/kb` |
-| `/kb-files/kb-output/images` | `/data/llmeng/kb-output/images` |
+| `/kb-files/project` | `/data/llmeng/project` |
+| `/kb-files/kb-output` | `/data/llmeng/kb-output` |
 
 Damit können die aus den KB-Suchresultaten zurückgegebenen URLs wie `/kb-files/kb/bahnbilder/images/...jpg` nach URL-Dekodierung direkt als lokale Dateien geöffnet werden. URL-Query-Parameter wie `?thumbnail=1` und PDF-Seitenfragmente gehören nicht zum Dateinamen. Generierte Bilder liegen unter `/kb-files/kb-output/images`. Neue Dateien und PDFs gehören nach `/home/user`, da die KB-Mounts schreibgeschützt sind.
+
+Parquet-Aufbereitungsdaten befinden sich unter `/kb-files/kb-output/rag/`, beispielsweise in `chunks`, `pdf-images` und `special`. Das Chart installiert PyArrow für die Auswertung. Die Inhalte dieser Dateien können vom aktuellen Qdrant-Index abweichen.
 
 Auch `file:///`- und `include`-Quellen aus `config/sources.yaml` werden an ihrem absoluten Hostpfad schreibgeschützt eingebunden, damit die symbolischen Links in der KB funktionieren. Darum bei jedem Upgrade sowohl `config/config.yaml` als auch `config/sources.yaml` übergeben. Die Verzeichnisse müssen auf dem gewählten Node vorhanden und für UID 1000 lesbar sein; für Verzeichnisse ist auch Durchsuchberechtigung nötig. Symlinks auf nicht konfigurierte Ziele bleiben gegebenenfalls unauflösbar.
 

@@ -440,6 +440,9 @@ def main():
     if base_model:
         terminal = (' Für KB-Dateien nutze die aus der Suche zurückgegebenen Pfade unter '
                     '/kb-files/kb/ und /kb-files/kb-output/images/ direkt im Terminal. '
+                    'Das Projekt liegt lesend unter /kb-files/project/, der vollständige '
+                    'KB-Output unter /kb-files/kb-output/, Parquet-Dateien insbesondere '
+                    'unter /kb-files/kb-output/rag/. '
                     'Entferne URL-Kodierung, Query-Parameter und Seitenfragmente, bevor du '
                     'einen URL-Pfad als Dateipfad öffnest. Prüfe, ob die Dateien lesbar sind. '
                     'Erstelle Ergebnisse im beschreibbaren Verzeichnis /home/user. '

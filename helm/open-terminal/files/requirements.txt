@@ -2,3 +2,4 @@
 # reportlab
 # pillow
 # huggingface_hub[cli]>=1,<2
+pyarrow

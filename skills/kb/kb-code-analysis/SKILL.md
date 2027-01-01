@@ -35,6 +35,20 @@ den URL-Pfad. Die optionale PDF-Seitenzahl bleibt in `page` erhalten. Falls
 die URL, das Modul oder die Datei fehlt, nenne den konkreten Fehler. Erfinde
 keine Dateipfade. Schreibe erzeugte Dateien nach `/home/user/`.
 
+## Projekt und Parquet-Dateien
+
+Im Terminal sind `/kb-files/project/`, `/kb-files/kb/` und
+`/kb-files/kb-output/` mit allen Unterverzeichnissen schreibgeschützt
+eingebunden. Die Parquet-Artefakte liegen unter `/kb-files/kb-output/rag/`,
+insbesondere in `chunks/`, `pdf-images/` und `special/`.
+
+Wenn der Auftrag eine Parquet-Auswertung verlangt, prüfe zuerst vorhandene
+Dateien und deren Schema. Verwende Python mit PyArrow und lies bei grossen
+Datenbeständen nur benötigte Spalten und Batches. Berichte, welche Dateien,
+Filter und Felder berücksichtigt wurden. Die Artefakte sind Aufbereitungsdaten.
+Ihr Inhalt muss nicht dem aktuellen Qdrant-Index entsprechen. Wenn Dateien oder
+das Paket fehlen, melde dies. Ergebnisse gehören nach `/home/user/`.
+
 ## Arbeitsablauf
 
 Passende Repositories mit find_sources bestimmen. Für Aufrufe symbol oder qualified_symbol und call_sites verwenden, für Aufrufer call_names. Fundstellen und Dateipfade prüfen und Grenzen der Indexierung nennen. Bei Zugriff auf Originaldateien relevante Stellen verifizieren.

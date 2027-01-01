@@ -34,8 +34,13 @@ Die Skills werden beim Bootstrap aus dem Projekt importiert. Die einzelnen Arbei
 | Pfad in Open Terminal | Inhalt | Zugriff |
 | --- | --- | --- |
 | `/kb-files/kb/` | Originaldateien der KB | lesend |
-| `/kb-files/kb-output/images/` | Generierte Bilder und Vorschaubilder | lesend |
+| `/kb-files/project/` | Vollständiges Projekt mit Unterverzeichnissen | lesend |
+| `/kb-files/kb-output/` | Vollständiger KB-Output mit Unterverzeichnissen | lesend |
 | `/home/user/` | Erzeugte Dateien und Arbeitsergebnisse | schreibend |
+
+Die Parquet-Dateien liegen unter `/kb-files/kb-output/rag/`, unter anderem in
+`chunks/`, `pdf-images/` und `special/`. PyArrow wird über das Open-Terminal-Chart
+installiert. Die Aufbereitungsdaten können vom aktuellen Qdrant-Index abweichen.
 
 Die Suche liefert je nach Treffer unter anderem `source_url` und `image_url`.
 Diese URLs bleiben für Quellenangaben und Bildlinks unverändert. Für die

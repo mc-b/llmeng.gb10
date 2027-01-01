@@ -72,8 +72,11 @@ spec:
             - name: kb
               mountPath: /kb-files/kb
               readOnly: true
-            - name: kb-images
-              mountPath: /kb-files/kb-output/images
+            - name: project
+              mountPath: /kb-files/project
+              readOnly: true
+            - name: kb-output
+              mountPath: /kb-files/kb-output
               readOnly: true
             {{- range $i, $target := $targets }}
             - name: external-{{ $i }}
@@ -92,9 +95,13 @@ spec:
           hostPath:
             path: {{ printf "%s/%s/kb" (trimSuffix "/" $root) .Release.Namespace | quote }}
             type: Directory
-        - name: kb-images
+        - name: project
           hostPath:
-            path: {{ printf "%s/%s/kb-output/images" (trimSuffix "/" $root) .Release.Namespace | quote }}
+            path: {{ printf "%s/%s/project" (trimSuffix "/" $root) .Release.Namespace | quote }}
+            type: Directory
+        - name: kb-output
+          hostPath:
+            path: {{ printf "%s/%s/kb-output" (trimSuffix "/" $root) .Release.Namespace | quote }}
             type: Directory
         {{- range $i, $target := $targets }}
         - name: external-{{ $i }}
