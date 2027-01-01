@@ -14,3 +14,11 @@ global:
     model: BAAI/bge-m3
     bm25: Qdrant/bm25
   openWebUIUrl: http://open-webui-webui:8080
+
+# Zusätzliche interne MCP-Server für Profil 04 in Open WebUI.
+mcpServers:
+  - id: velo
+    name: Velo MCP
+    description: Simulierte Veloplatzreservation Zürich HB – Lugano mit interaktivem Wagenplan
+    url: http://velo-mcp:8000/mcp
+    auth: none

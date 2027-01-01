@@ -13,6 +13,8 @@ embedding:
   topK: 12
   testQuery: Kubernetes
 
+mcpServers: []  # Zusätzliche Verbindungen für Profil 04 aus config/config.yaml
+
 mcp:
   deploy: true
   url: ""  # leer = http://<release>-mcp:8000/mcp

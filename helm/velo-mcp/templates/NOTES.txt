@@ -1,5 +1,9 @@
 Veloreservation Zürich HB – Lugano (Simulation)
 
+In llmeng.gb10 konfiguriert der Open-WebUI-Bootstrap den Connector automatisch.
+Im Profil 04 – Base + MCP Apps den Prompt /mcp-velo verwenden.
+
+Nur bei eigenständiger Installation
 In Open WebUI unter Einstellungen → Admin → Integrationen → Connectors
 eine Verbindung vom Typ MCP (Streamable HTTP) hinzufügen.
 URL    http://{{ .Release.Name }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mcp

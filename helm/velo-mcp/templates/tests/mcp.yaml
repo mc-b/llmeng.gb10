@@ -52,4 +52,6 @@ spec:
           result = rpc("tools/call",name="veloplaetze",arguments={"datum":"2027-01-02","ab":"08:00"})
           trips = result["structuredContent"]["trips"]
           assert [(t["trip"][-5:],t["type"]) for t in trips[:2]] == [("08:05","ICE"),("08:33","EC")]
-          print("OK – MCP, Wagenplan, ICE und EC. Keine Reservation ausgelöst.")
+          tomorrow = rpc("tools/call",name="veloplaetze",arguments={"datum":"morgen","ab":"08:00"})
+          assert [t["trip"][-5:] for t in tomorrow["structuredContent"]["trips"]] == ["08:05","08:33","09:05","09:33"]
+          print("OK – MCP, Wagenplan, ICE und EC für festes Datum und morgen. Keine Reservation ausgelöst.")

@@ -67,6 +67,7 @@ flowchart TD
     H --> I["LoRA-Training / Adapter"]
     I --> J["vLLM / LLM"]
     E <-->|OpenAI API| J
+    E <-->|MCP App| V["Velo MCP / Wagenplan"]
     E <-->|Befehle und Ergebnisse| K["Open Terminal"]
     K -->|Dateizugriff| A
     K -->|kubectl| L["Kubernetes"]
@@ -152,6 +153,9 @@ helm upgrade --install "$MODEL_PROFILE" ./helm/llm -n vllm --create-namespace --
     
 helm upgrade --install qdrant ./helm/qdrant -n "$NS" -f config/config.yaml  --create-namespace --wait
 
+helm upgrade --install velo-mcp ./helm/velo-mcp -n "$NS" -f config/config.yaml --wait --timeout 10m ||
+    echo "WARNUNG: Velo-Demo nicht bereit. Die KB-Installation wird fortgesetzt." >&2
+
 helm upgrade --install open-terminal ./helm/open-terminal -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 20m
 
 helm upgrade --install open-webui ./helm/open-webui -n "$NS" -f config/config.yaml -f config/sources.yaml --wait --timeout 30m
@@ -166,6 +170,24 @@ helm upgrade --install jupyterlab ./helm/jupyterlab -n "$NS" -f config/config.ya
 * Ingress und API-Keys sind in den Charts konfigurierbar.
 
 Open Terminal wird vor Open WebUI installiert. Sein Helm-Chart erzeugt den API-Key automatisch im Secret `open-terminal-credentials` und behält ihn bei Upgrades bei; `auth.apiKey` erlaubt einen eigenen Wert. Der Open-WebUI-Bootstrap liest das Secret und richtet die Machine automatisch ein. Bei abweichendem Terminal-Release-Namen müssen `terminal.url` und `terminal.secretName` in den Open-WebUI-Werten entsprechend angepasst werden. Die Profile 01–03 verwenden die Machine standardmässig und nutzen natives Function Calling; Profil 02 behält RAG, Profil 03 MCP. Änderungen der Machine-Berechtigungen bleiben bei Bootstrap-Läufen erhalten.
+
+### Modellprofile und Velo MCP App
+
+| Profil | Wissenszugriff | Open Terminal |
+|---|---|---|
+| 01 – Base LLM | Basismodell | Ja |
+| 02 – Base + Qdrant (RAG) | Qdrant über RAG | Ja |
+| 03 – Base + MCP | KB MCP | Ja |
+| 04 – Base + MCP Apps | KB MCP und Velo MCP | Nein |
+| 05–08 – LoRA | Adapter für 1, 5, 10 und 20 Epochen, sofern verfügbar | Nein |
+
+In einem neuen Chat **04 – Base + MCP Apps** wählen, `/mcp-velo` auswählen und die Frage absenden.
+
+> Zeige mir morgen ab 08:00 die Veloplätze von Zürich HB nach Lugano im Wagenplan.
+
+Im Wagenplan Zug, Wagen und Veloplatz auswählen und mit «Reservation simulieren» bestätigen. Alle Daten sind fiktiv. Das Profil nutzt dieselbe vLLM-Instanz wie Profil 03. Native Tool-Aufrufe stehen zur Verfügung, die eingebauten Tools und die Machine sind deaktiviert.
+
+Die Verbindung `velo` wird beim Bootstrap eingerichtet. Für bestehende Installationen genügt nach dem Einspielen der Änderungen `bash scripts/upgrade-velo.sh "$NS"`. Voraussetzungen, Tests und die eigenständige Installation stehen in [Velo-MCP.md](Velo-MCP.md).
 
 ### Software in Open Terminal
 
@@ -261,7 +283,8 @@ Als User `ubuntu`:
 | JupyterLab | `http://cluster.example:30008` |
 | Qdrant | `http://qdrant:6333` (intern), (extern: NodePort 30033) |
 | Qwen3.6 | `http://qwen4:8000/v1` (intern), (extern: NodePort 30016) |
-| MCP | `http://open-webui-mcp:8000/mcp` (intern) |
+| KB MCP | `http://open-webui-mcp:8000/mcp` (intern) |
+| Velo MCP App | `http://velo-mcp:8000/mcp` (intern, Simulation) |
 | Open Terminal | `http://open-terminal:8000` (intern) |
 
 **Status und Zugangsdaten abfragen:**
@@ -348,7 +371,7 @@ Umgebung
 ```bash
 NS=llmeng
 helm list -n "$NS"
-helm uninstall jupyterlab open-webui open-terminal qdrant -n "$NS"
+helm uninstall jupyterlab open-webui open-terminal velo-mcp qdrant -n "$NS"
 kubectl delete ns "$NS"
 ```
 

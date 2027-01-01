@@ -5,7 +5,48 @@ Wagenplan bereit. Es gibt keine Verbindung zur SBB. Alle Daten und Reservationen
 sind simuliert. Das Chart benötigt weder ein Hostverzeichnis noch eine GPU,
 Datenbank, Open Terminal, MCPO oder weitere Helm-Charts.
 
-## Installation und Updates
+## Integration in llmeng.gb10
+
+Bei einer Neuinstallation die Reihenfolge im Haupt-README verwenden. Qdrant und die Velo-Demo laufen im selben Namespace wie Open WebUI. Der Bootstrap richtet die Verbindung und den Prompt ein. Ein manueller Import von `server.json` entfällt.
+
+### Bestehende Installation aktualisieren
+
+Die aktualisierten Dateien in den vollständigen Checkout übernehmen. Eigene Werte in `config/config.yaml` behalten und diesen Block auf oberster Ebene ergänzen, falls er noch fehlt. Bei einer bestehenden Liste nur den Eintrag für `velo` ergänzen.
+
+```yaml
+mcpServers:
+  - id: velo
+    name: Velo MCP
+    description: Simulierte Veloplatzreservation Zürich HB – Lugano mit interaktivem Wagenplan
+    url: http://velo-mcp:8000/mcp
+    auth: none
+```
+
+Auf dem Node mit dem Projekt-HostPath aus dem Checkout ausführen. Als Argument den Namespace der bestehenden Instanz verwenden.
+
+```bash
+NS=llmeng
+bash scripts/upgrade-velo.sh "$NS"
+kubectl -n "$NS" logs job/open-webui-bootstrap
+```
+
+Das Skript kopiert den neuen Prompt in den Projekt-HostPath, aktualisiert die Releases `velo-mcp` und `open-webui` und führt den Velo-Helm-Test aus. Die übrigen Releases bleiben bestehen. Es setzt Helm mit `--reset-then-reuse-values` voraus. Die aktuellen Projektdateien haben Vorrang vor den bisherigen Release-Werten. Open Terminal und das zugehörige Secret werden für die Profile 01–03 weiterhin benötigt.
+
+### Funktion prüfen
+
+1. Im Bootstrap-Log die Meldungen `MCP kb: tool discovery succeeded.` und `MCP velo: tool discovery succeeded.` prüfen. Der Server für die Demo ist nur intern und ohne Authentifizierung erreichbar. Das setzt ein vertrauenswürdiges Cluster-Netz voraus.
+2. Open WebUI neu laden. Einen neuen Chat mit **04 – Base + MCP Apps** öffnen. In diesem Profil sind nur die Server `kb` und `velo` vorausgewählt. Die Machine und die eingebauten Tools sind deaktiviert.
+3. `/mcp-velo` auswählen und die Frage absenden. Der erste ICE fährt morgen um 08:05, der EC um 08:33. Die App berechnet «morgen» in der Zeitzone Europe/Zurich.
+4. Einen freien Veloplatz auswählen und die Simulation bestätigen. Erst dann erscheint eine Referenz mit `DEMO-`. Bei einer neuen Abfrage ist der Platz belegt.
+5. Im selben Chat «Welche Quellen enthält meine Knowledge Base?» fragen und den Aufruf des KB-Servers prüfen. Als Gegenprobe bietet Profil 03 weiterhin KB MCP und Open Terminal an.
+
+Falls die Demo nicht erreichbar ist, protokolliert der Bootstrap die fehlgeschlagene Tool-Abfrage als Warnung. Prüfen mit `helm test velo-mcp -n "$NS" --logs`. Die interaktive Anzeige benötigt eine Open-WebUI-Version mit MCP Apps und ein Modell mit nativem Tool Calling.
+
+Zum separaten Entfernen der Demo den Eintrag `velo` aus `mcpServers` nehmen, Open WebUI über den Befehl im Haupt-README aktualisieren, den Connector und den Prompt in Open WebUI entfernen und `helm uninstall velo-mcp -n "$NS"` ausführen. Den Prompt auch aus dem Projekt und dem HostPath entfernen, damit der nächste Import ihn nicht erneut anlegt.
+
+## Eigenständige Installation
+
+Die folgenden Schritte gelten für eine separate Demo im Namespace `velo-demo` mit manueller WebUI-Konfiguration.
 
 Vom Projektverzeichnis aus genügt ein Befehl. Alle Standardwerte stehen im Chart.
 

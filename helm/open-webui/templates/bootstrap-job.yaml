@@ -31,6 +31,8 @@ spec:
               value: /opt/project
             - name: LLM_PROFILE
               value: {{ required "config/config.yaml: global.llm.profile fehlt" .Values.global.llm.profile | quote }}
+            - name: MCP_SERVERS_JSON
+              value: {{ .Values.mcpServers | mustToJson | quote }}
             - name: TERMINAL_URL
               value: {{ required "terminal.url fehlt" .Values.terminal.url | quote }}
             - name: TERMINAL_MACHINE_ID

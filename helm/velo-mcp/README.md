@@ -7,6 +7,8 @@ Datenbank, Open Terminal, MCPO oder weitere Helm-Charts.
 
 ## Installation und Updates
 
+Für **llmeng.gb10** gelten die [integrierte Installation und der automatische Bootstrap](../../Velo-MCP.md). Die folgenden Schritte beschreiben den eigenständigen Betrieb.
+
 Vom Projektverzeichnis aus genügt ein Befehl. Alle Standardwerte stehen im Chart.
 
 ```bash

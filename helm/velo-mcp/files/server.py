@@ -43,11 +43,14 @@ def train(day: date, hour: int, minute: int):
 @mcp.tool(meta={"ui": {"resourceUri": URI}})
 async def veloplaetze(datum: str = "", ab: str = "") -> dict[str, object]:
     """Zeige die nächsten vier simulierten Veloverbindungen Zürich HB – Lugano mit Wagenplan.
-    ICE stündlich um :05, EC um :33 via Lugano nach Mailand. Datum YYYY-MM-DD,
+    ICE stündlich um :05, EC um :33 via Lugano nach Mailand. Datum YYYY-MM-DD oder "morgen",
     ab HH:MM in Europe/Zurich. Ohne Datum heute, ohne Uhrzeit jetzt bzw. 08:00
     an einem anderen Tag. Die Wahl und die Demo-Reservation erfolgen in der App."""
     now = datetime.now(ZONE)
-    day = date.fromisoformat(datum) if datum else now.date()
+    if datum.strip().lower() == "morgen":
+        day = now.date() + timedelta(days=1)
+    else:
+        day = date.fromisoformat(datum) if datum else now.date()
     if ab and not re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", ab):
         raise ValueError("Bitte die Uhrzeit als HH:MM angeben.")
     start = time.fromisoformat(ab) if ab else (now.time() if day == now.date() else time(8))

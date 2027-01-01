@@ -64,7 +64,7 @@ kubectl -n "$NS" get secret open-terminal-secret -o jsonpath='{.data.OPEN_TERMIN
 printf '\n'
 ```
 
-Im Chat die Maschine auswählen und das durch den Bootstrap angelegte Profil **08 – Base + Terminal** verwenden. Es nutzt natives Function Calling, Built-in Tools und den bestehenden KB-MCP für die Suche. Uploads können über die Verbindungseinstellung `Filesystem` im Terminal-Workspace abgelegt werden. Die UI-Bezeichnungen und die Unterstützung für Machines hängen von der verwendeten Open-WebUI-Version ab. Die bestehenden Charts verwenden `main`; für reproduzierbare Upgrades eine getestete Version von Open WebUI festlegen.
+Im Chat die Maschine auswählen und das durch den Bootstrap angelegte Profil **03 – Base + MCP** verwenden. Es nutzt natives Function Calling, Built-in Tools und den bestehenden KB-MCP für die Suche. Uploads können über die Verbindungseinstellung `Filesystem` im Terminal-Workspace abgelegt werden. Die UI-Bezeichnungen und die Unterstützung für Machines hängen von der verwendeten Open-WebUI-Version ab. Die bestehenden Charts verwenden `main`; für reproduzierbare Upgrades eine getestete Version von Open WebUI festlegen.
 
 ## Laufende Befehle beobachten
 

@@ -26,6 +26,14 @@ Offline-Regressionsprüfungen vom Projekt-Checkout aus:
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+## MCP Apps
+
+Der Helm-Job liest `mcpServers` aus der gemeinsamen Konfiguration. Jeder zusätzliche Server benötigt eine eindeutige ID, einen Namen und eine HTTP(S)-URL. Die ID `kb` ist für den KB-Server reserviert. Für zusätzliche interne Server gilt `auth: none`. Der API-Key des KB-Servers bleibt auf `kb` beschränkt. Die Einträge enthalten keine Zugangsdaten.
+
+Der Bootstrap aktualisiert MCP-Verbindungen anhand ihrer ID und behält die Zugriffsrechte. Neue Verbindungen sind für alle WebUI-Benutzer lesbar. Andere Verbindungen bleiben erhalten. Wird ein Server aus der Liste entfernt, entfällt die Zuordnung zu Profil 04. Einträge in Open WebUI werden nicht automatisch gelöscht.
+
+Profil 03 nutzt KB MCP und die Machine. Profil 04 (`kb-mcp-apps`) lädt KB MCP und alle zusätzlichen Server mit nativem Function Calling, ohne Machine und eingebaute Tools. Der Bootstrap prüft die gespeicherten Einstellungen und führt die Tool-Abfragen getrennt aus. Die LoRA-IDs bleiben gleich, ihre Anzeigenamen beginnen mit 05 bis 08. Siehe [Velo-Demo](../../Velo-MCP.md).
+
 # Workspace Skills
 
 Das Projekt enthält 26 Skills unter `skills/<gruppe>/<name>/SKILL.md`. Der Bootstrap-Job
