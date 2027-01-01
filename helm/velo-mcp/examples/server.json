@@ -1,0 +1,16 @@
+[
+  {
+    "type": "mcp",
+    "url": "http://velo-mcp.velo-demo.svc:8000/mcp",
+    "spec_type": "url",
+    "spec": "",
+    "path": "",
+    "auth_type": "none",
+    "key": "",
+    "info": {
+      "id": "velo",
+      "name": "Veloreservation",
+      "description": "Simulierte Veloplatzreservation von Zürich HB nach Lugano. Keine echten Buchungen."
+    }
+  }
+]

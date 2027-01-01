@@ -1,0 +1,18 @@
+# Ein Prozess in einem Pod verwaltet alle simulierten Reservationen.
+image:
+  repository: python
+  tag: "3.12-slim"
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+# Auf false setzen, wenn mcp und tzdata bereits im Image enthalten sind.
+installDependencies: true
+service:
+  port: 8000
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+nodeSelector: {}
+tolerations: []

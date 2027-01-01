@@ -1,0 +1,18 @@
+Veloreservation Zürich HB – Lugano (Simulation)
+
+In Open WebUI unter Einstellungen → Admin → Integrationen → Connectors
+eine Verbindung vom Typ MCP (Streamable HTTP) hinzufügen.
+URL    http://{{ .Release.Name }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mcp
+Auth   None (nur für ein vertrauenswürdiges internes Netz)
+ID     velo
+
+Verbindung prüfen und speichern. Dann im Chat unter Tools aktivieren.
+Beispiel   Zeige mir ab 08:00 die Veloplätze von Zürich HB nach Lugano.
+
+Test im Cluster
+helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs
+
+Beim Neustart des Pods gehen die simulierten Reservationen verloren.
+
+Optionaler Export für den Import in Open WebUI
+kubectl -n {{ .Release.Namespace }} get configmap {{ .Release.Name }}-connector -o jsonpath='{.data.server\.json}' > server.json

@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ .Release.Name }}-connector
+  labels:
+    app.kubernetes.io/name: velo-mcp
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+data:
+  server.json: |
+    [
+      {
+        "type": "mcp",
+        "url": "http://{{ .Release.Name }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mcp",
+        "spec_type": "url",
+        "spec": "",
+        "path": "",
+        "auth_type": "none",
+        "key": "",
+        "info": {
+          "id": "velo",
+          "name": "Veloreservation",
+          "description": "Simulierte Veloplatzreservation von Zürich HB nach Lugano. Keine echten Buchungen."
+        }
+      }
+    ]

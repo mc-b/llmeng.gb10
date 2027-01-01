@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="de-CH">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veloplatz wählen</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0}
+[hidden]{display:none!important}
+button:enabled{cursor:pointer}
+#velo-im-zug .trips{display:flex;align-items:center;gap:8px;margin:12px 0 0;flex-wrap:wrap}
+#velo-im-zug select{min-width:0;max-width:100%;font:inherit;padding:8px;border-radius:8px;background:var(--paper);color:var(--ink);border:1px solid var(--edge);min-height:42px;flex:1 1 240px}
+#velo-im-zug .bay button svg{width:20px;height:20px}
+#velo-im-zug .status{max-width:100%;overflow-wrap:anywhere}
+#velo-im-zug .bay button[aria-pressed=true]{background:var(--chosen)}
+#velo-im-zug{padding:3px;container-type:inline-size}
+#velo-im-zug .rail{--ink:light-dark(#20252b,#f4f5f7);--dim:light-dark(#586473,#bec6cf);--paper:light-dark(#fff,#212327);--floor:light-dark(#f2f4f6,#2a2e35);--edge:light-dark(#d3d9df,#484e56);--free:light-dark(#dcf4ee,#193e39);--pine:light-dark(#076556,#98ead7);--chosen:light-dark(#096654,#8be0c8);--inverse:light-dark(white,#082d27);background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:18px;padding:18px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 3px 12px #00000008}
+#velo-im-zug .rail *{box-sizing:border-box}
+#velo-im-zug .line,#velo-im-zug .key,#velo-im-zug .end,#velo-im-zug .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#velo-im-zug .top,#velo-im-zug .end{justify-content:space-between}
+#velo-im-zug .top{padding-right:0}
+#velo-im-zug .line{font-size:17px;font-weight:600;gap:7px}
+#velo-im-zug .ic{background:#b11d30;color:white;padding:2px 6px;font-size:13px;border-radius:4px;font-weight:600}
+#velo-im-zug .sub,#velo-im-zug .key,#velo-im-zug .door{font-size:12px;color:var(--dim)}
+#velo-im-zug button{font:inherit;min-height:44px;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:10px;padding:6px 12px}
+#velo-im-zug .cars{display:flex;gap:7px;margin:17px 0 12px}
+#velo-im-zug .cars button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;padding:7px}
+#velo-im-zug .cars button[aria-pressed=true]{background:var(--floor);border-color:var(--ink);box-shadow:inset 0 0 0 0.5px var(--ink)}
+#velo-im-zug .plan{display:grid;grid-template-columns:16% 1fr 16%;gap:10px;align-items:stretch;background:var(--floor);border:2px solid var(--edge);border-radius:23px;padding:8px}
+#velo-im-zug .door{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-right:1px solid var(--edge)}
+#velo-im-zug .door:before,#velo-im-zug .door:after{content:"";width:60%;height:5px;border:1px solid var(--dim);border-radius:2px}
+#velo-im-zug .door:before{margin-bottom:auto}#velo-im-zug .door:after{margin-top:auto}
+#velo-im-zug .bay{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#velo-im-zug .aisle{grid-column:1/-1;text-align:center;font-size:12px;color:var(--dim);padding:2px 0}
+#velo-im-zug .bay button{background:var(--free);color:var(--pine);border:1px solid color-mix(in srgb,var(--pine) 36%,transparent);display:flex;align-items:center;justify-content:center;gap:6px;font-weight:550;padding:5px 0}
+#velo-im-zug .bay button:disabled,#velo-im-zug .taken{background:repeating-linear-gradient(-45deg,var(--floor) 0 4px,var(--edge) 4px 5px);color:var(--dim);border:1px solid var(--edge)}
+#velo-im-zug .bay button[aria-pressed=true],#velo-im-zug .pick{background:var(--chosen);color:var(--inverse)}
+#velo-im-zug .bay button:enabled:hover{box-shadow:inset 0 0 0 1px var(--pine)}
+#velo-im-zug .seats{display:grid;grid-template-columns:1fr 1fr;gap:5px;grid-template-rows:1fr 1fr 28px 1fr 1fr;padding:3px 0 3px 8px;border-left:1px solid var(--edge)}
+#velo-im-zug .seats i{background:var(--edge);border-radius:6px;border-left:3px solid color-mix(in srgb,var(--dim) 52%,transparent)}
+#velo-im-zug .seats i:nth-child(even){transform:scaleX(-1)}
+#velo-im-zug .seats i:nth-child(5){grid-row:4}
+#velo-im-zug .seats i:nth-child(6){grid-row:4}
+#velo-im-zug .seats i:nth-child(7),#velo-im-zug .seats i:nth-child(8){grid-row:5}
+#velo-im-zug .key{margin:11px 0 16px;gap:14px}
+#velo-im-zug .key span{display:flex;align-items:center;gap:5px}
+#velo-im-zug .key b{width:13px;height:13px;border-radius:4px}
+#velo-im-zug .free{background:var(--free);border:1px solid var(--pine)}
+#velo-im-zug .end{border-top:1px solid var(--edge);padding-top:14px}
+#velo-im-zug .end button{background:var(--ink);color:var(--paper);border:0;padding:9px 16px;font-weight:500}
+#velo-im-zug .end button:disabled{opacity:.45}
+@container(max-width:450px){#velo-im-zug .rail{padding:12px}#velo-im-zug .top{padding-right:0;gap:4px}#velo-im-zug .line{font-size:15px}#velo-im-zug .seats{display:none}#velo-im-zug .plan{grid-template-columns:20% 1fr;gap:6px}#velo-im-zug .door{writing-mode:vertical-rl}#velo-im-zug .door:before,#velo-im-zug .door:after{display:none}#velo-im-zug .cars button{flex-direction:column;gap:0}#velo-im-zug .end button{width:100%}#velo-im-zug .key{gap:9px}#velo-im-zug .bay button{flex-direction:column;gap:1px}}
+</style>
+<body>
+<div id="velo-im-zug">
+<section class="rail" aria-label="Veloplatz wählen, Simulation">
+  <div class="top"><div class="line"><span class="ic" hidden></span> Zürich HB → Lugano</div><span class="sub">Demo · fiktive Belegung</span></div>
+  <div id="loading" role="status">Verbindungen werden geladen …</div>
+  <div id="picker" hidden>
+  <label class="trips">Abfahrt<select aria-label="Abfahrt in Zürich HB"></select></label>
+  <div class="cars" role="group" aria-label="Wagen mit Veloplätzen">
+    <button type="button" class="cursor-interaction" aria-pressed="true">Wagen 3 <span class="sub"></span></button>
+    <button type="button" class="cursor-interaction" aria-pressed="false">Wagen 7 <span class="sub"></span></button>
+  </div>
+  <div class="plan">
+    <div class="door">↓Einstieg</div>
+    <div class="bay" role="group" aria-label="Velohaken">
+      <div class="aisle">Durchgang →</div>
+    </div>
+    <div class="seats" aria-label="Sitzplätze" role="img"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div class="key"><span><b class="free"></b>Frei</span><span><b class="taken"></b>Belegt</span><span><b class="pick"></b>Gewählt</span></div>
+  <div class="end"><div aria-live="polite"><div class="choice"></div><div class="sub status"></div></div><button type="button" class="cursor-interaction"></button></div>
+  </div>
+</section>
+</div>
+<script>
+'use strict';
+const get = s => document.querySelector(s);
+const picker = get('#picker'), loading = get('#loading'), selector = get('select');
+const cars = [...document.querySelectorAll('.cars button')], action = get('.end button');
+const pending = new Map();
+let seq = 0, trips = [], index = 0, slot = null, busy = false, receipt = '', note = '';
+function send(message) {
+  window.parent.postMessage({jsonrpc:'2.0', ...message}, '*');
+}
+function request(method, params, delay=150000) {
+  return new Promise((resolve,reject) => {
+    const id = ++seq;
+    const timer = setTimeout(() => {pending.delete(id);reject(new Error('Timeout'))}, delay);
+    pending.set(id, {resolve,reject,timer});
+    send({id,method,params});
+  });
+}
+function payload(result) {
+  if(!result || result.isError) throw new Error('MCP');
+  if(result.structuredContent?.trips || result.structuredContent?.train) return result.structuredContent;
+  return JSON.parse(result.content.find(c => c.type==='text').text);
+}
+const hooks = Array.from({length:6}, (_,i) => {
+  const b = document.createElement('button');
+  b.type='button';
+  b.innerHTML='<svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="15" r="4.4"/><circle cx="20.5" cy="15" r="4.4"/><path d="M5.5 15 10 7h7l-5 8H5.5M12 15 9 4H6m14.5 11L16 3h4"/></svg><span></span>';
+  get('.bay').insertBefore(b,i<3?get('.aisle'):null);
+  b.onclick=()=>{slot=i+1;note='';paint()};
+  return b;
+});
+function paint(){
+  const t=trips[selector.selectedIndex], car=t.cars[index];
+  const locked=busy || Boolean(receipt);
+  get('.ic').textContent=t.type;
+  get('.ic').hidden=false;
+  selector.disabled=locked;
+  cars.forEach((b,i)=>{
+    b.setAttribute('aria-pressed',String(index===i));
+    b.disabled=locked;
+    b.querySelector('.sub').textContent=(6-t.cars[i].taken.length)+' frei';
+  });
+  hooks.forEach((b,i)=>{
+    const n=i+1, selected=slot===n, used=car.taken.includes(n);
+    b.querySelector('span').textContent='V'+n;
+    b.setAttribute('aria-pressed',String(selected));
+    b.setAttribute('aria-label','Veloplatz V'+n+(selected?', gewählt':used?', belegt':', frei'));
+    b.disabled=used && !selected;
+    b.inert=locked;
+  });
+  get('.choice').textContent='Wagen '+car.car+(slot?' · Veloplatz V'+slot:' · Platz wählen');
+  get('.status').textContent=receipt?'Simuliert · '+receipt+' · Keine echte Buchung':
+    busy?'Bestätigung in Open WebUI ausstehend …':note || (slot?'1 Velo · Auswahl unverbindlich':'1 Velo');
+  action.disabled=busy || (!slot && !receipt);
+  action.textContent=receipt?'Weiteres Velo':busy?'Bitte warten …':'Reservation simulieren';
+}
+function show(result){
+  const data=payload(result);
+  if(trips.length || !data.trips?.length) return;
+  trips=data.trips;
+  for(const t of trips){
+    const [date,time]=t.trip.split('T');
+    const label=date.split('-').reverse().join('.')+' · '+time+' · '+t.type+' → '+t.destination;
+    selector.add(new Option(label,t.trip));
+  }
+  selector.selectedIndex=0;
+  if(!trips[0].cars[0].taken.includes(3)) slot=3;
+  loading.hidden=true;picker.hidden=false;paint();
+}
+selector.onchange=()=>{index=0;slot=null;note='';paint()};
+cars.forEach((b,i)=>b.onclick=()=>{if(i!==index){index=i;slot=null;note='';paint()}});
+action.onclick=async()=>{
+  if(busy) return;
+  if(receipt){receipt='';slot=null;note='';paint();return}
+  if(!slot) return;
+  const pos=selector.selectedIndex, t=trips[pos];
+  busy=true;paint();
+  try{
+    const res=payload(await request('tools/call',{name:'reservieren',
+      arguments:{trip:t.trip,wagen:t.cars[index].car,platz:slot}}));
+    if(res.train?.trip!==t.trip) throw new Error('Unbekannte Antwort');
+    trips[pos]=res.train;
+    if(res.ok) receipt=res.reference;
+    else {slot=null;note='Platz bereits belegt. Bitte neu wählen.'}
+  } catch {
+    note='Keine Bestätigung erhalten. Bei Unsicherheit die Verbindung erneut abfragen.';
+  } finally {busy=false;paint()}
+};
+function theme(ctx){
+  if(['light','dark'].includes(ctx?.theme)) document.documentElement.style.colorScheme=ctx.theme;
+}
+window.addEventListener('message',e=>{
+  if(e.source!==window.parent || e.data?.jsonrpc!=='2.0') return;
+  const {id,method,params,result,error}=e.data;
+  if(!method && pending.has(id)){
+    const p=pending.get(id);clearTimeout(p.timer);pending.delete(id);
+    if(error) p.reject(error); else p.resolve(result);
+  } else if(method==='ui/notifications/tool-result'){
+    try {show(params)} catch {loading.textContent='Keine gültigen Verbindungsdaten erhalten.'}
+  } else if(method==='ui/notifications/host-context-changed') theme(params);
+  else if(method==='ping'||method==='ui/resource-teardown') send({id,result:{}});
+});
+async function init(){
+  try{
+    const host=await request('ui/initialize',{protocolVersion:'2026-01-26',
+      appInfo:{name:'Veloplatz',version:'1.0.0'},appCapabilities:{}},15000);
+    theme(host.hostContext);
+    send({method:'ui/notifications/initialized',params:{}});
+    new ResizeObserver(()=>send({method:'ui/notifications/size-changed',
+      params:{height:Math.ceil(document.body.getBoundingClientRect().height)}})).observe(document.body);
+    setTimeout(()=>{if(!trips.length) loading.textContent='Keine Fahrten erhalten. Bitte die Suche im Chat erneut starten.'},15000);
+  } catch {loading.textContent='Bitte den Wagenplan in einem Chat mit MCP-Apps-Unterstützung öffnen.'}
+}
+init();
+</script>
+</body>
+</html>
